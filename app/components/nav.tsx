@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 export function Navigation({ onReplayIntro }: { onReplayIntro?: () => void }) {
@@ -17,6 +18,15 @@ export function Navigation({ onReplayIntro }: { onReplayIntro?: () => void }) {
               Intro
             </button>
           )}
+          <a
+            href="https://thamarai.dev"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[#8c877d] hover:text-white transition-colors"
+          >
+            Portfolio
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </a>
         </nav>
       </div>
     </header>
