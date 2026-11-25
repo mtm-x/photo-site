@@ -19,6 +19,9 @@ export function Footer() {
           </a>
         </div>
       </div>
+      <div className="site-footer-wordmark" aria-hidden="true">
+        Thamaraimanalan
+      </div>
     </footer>
   );
 }
