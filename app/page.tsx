@@ -19,6 +19,16 @@ type CloudinaryPhotoResource = {
   tags?: string[];
 };
 
+const CLOUDINARY_UPLOAD_SEGMENT = "/image/upload/";
+
+function buildCloudinaryUrl(url: string, transforms: string): string {
+  const idx = url.indexOf(CLOUDINARY_UPLOAD_SEGMENT);
+  if (idx === -1) return url;
+  const prefix = url.slice(0, idx + CLOUDINARY_UPLOAD_SEGMENT.length);
+  const suffix = url.slice(idx + CLOUDINARY_UPLOAD_SEGMENT.length);
+  return `${prefix}${transforms}/${suffix}`;
+}
+
 async function getPhotos(): Promise<Photo[]> {
   const cloudName =
     process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
@@ -73,15 +83,36 @@ async function getPhotos(): Promise<Photo[]> {
 
     const orderedPhotos = [...prioritized, ...remaining];
 
-    return orderedPhotos.map((photo) => ({
-      id: photo.public_id,
-      url: photo.secure_url,
-      publicId: photo.public_id,
-      width: photo.width,
-      height: photo.height,
-      alt: photo.public_id.split("/").pop() || "Photography",
-      tags: photo.tags || [],
-    }));
+    return orderedPhotos.map((photo) => {
+      const thumb600 = buildCloudinaryUrl(
+        photo.secure_url,
+        "f_auto,q_auto:good,w_600,c_limit",
+      );
+      const thumb900 = buildCloudinaryUrl(
+        photo.secure_url,
+        "f_auto,q_auto:good,w_900,c_limit",
+      );
+      const thumb1200 = buildCloudinaryUrl(
+        photo.secure_url,
+        "f_auto,q_auto:good,w_1200,c_limit",
+      );
+      const lightboxUrl = buildCloudinaryUrl(
+        photo.secure_url,
+        "f_auto,q_auto:good,w_2048,c_limit",
+      );
+
+      return {
+        id: photo.public_id,
+        url: lightboxUrl,
+        thumbUrl: thumb900,
+        thumbSrcSet: `${thumb600} 600w, ${thumb900} 900w, ${thumb1200} 1200w`,
+        publicId: photo.public_id,
+        width: photo.width,
+        height: photo.height,
+        alt: photo.public_id.split("/").pop() || "Photography",
+        tags: photo.tags || [],
+      };
+    });
   } catch (error) {
     console.error("Failed to fetch photography from Cloudinary:", error);
     return [];

@@ -11,6 +11,8 @@ import "yet-another-react-lightbox/plugins/counter.css";
 export interface Photo {
   id: string;
   url: string;
+  thumbUrl?: string;
+  thumbSrcSet?: string;
   publicId?: string;
   width: number;
   height: number;
@@ -24,21 +26,60 @@ interface GalleryProps {
 
 export function Gallery({ photos }: GalleryProps) {
   const [lightboxIndex, setLightboxIndex] = useState(-1);
-  const archiveColumns = useMemo(() => {
-    const columns: Photo[][] = [[], [], []];
-    photos.forEach((photo, index) => columns[index % 3].push(photo));
-    return columns;
-  }, [photos]);
-  const archiveColumnsTwo = useMemo(() => {
-    const columns: Photo[][] = [[], []];
-    photos.forEach((photo, index) => columns[index % 2].push(photo));
-    return columns;
+  const [columnCount, setColumnCount] = useState<1 | 2 | 3>(3);
+
+  useEffect(() => {
+    const mobileQuery = window.matchMedia("(max-width: 640px)");
+    const tabletQuery = window.matchMedia("(max-width: 1100px)");
+
+    const updateColumns = () => {
+      if (mobileQuery.matches) {
+        setColumnCount(1);
+      } else if (tabletQuery.matches) {
+        setColumnCount(2);
+      } else {
+        setColumnCount(3);
+      }
+    };
+
+    updateColumns();
+    mobileQuery.addEventListener("change", updateColumns);
+    tabletQuery.addEventListener("change", updateColumns);
+    return () => {
+      mobileQuery.removeEventListener("change", updateColumns);
+      tabletQuery.removeEventListener("change", updateColumns);
+    };
+  }, []);
+
+  const photoIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    photos.forEach((photo, index) => map.set(photo.id, index));
+    return map;
   }, [photos]);
 
+  const columns = useMemo(() => {
+    const result: Photo[][] = Array.from({ length: columnCount }, () => []);
+    photos.forEach((photo, index) => result[index % columnCount].push(photo));
+    return result;
+  }, [photos, columnCount]);
+
   const openPhoto = (photo: Photo) => {
-    const index = photos.findIndex((item) => item.id === photo.id);
-    setLightboxIndex(Math.max(index, 0));
+    const index = photoIndexById.get(photo.id) ?? 0;
+    setLightboxIndex(index);
   };
+
+  const renderThumbnail = (photo: Photo, index: number, sizes: string) => (
+    <img
+      src={photo.thumbUrl ?? photo.url}
+      srcSet={photo.thumbSrcSet}
+      sizes={sizes}
+      alt={photo.alt}
+      width={photo.width}
+      height={photo.height}
+      loading={index < 3 ? "eager" : "lazy"}
+      decoding="async"
+    />
+  );
 
   return (
     <div className="gallery-page font-serif">
@@ -50,49 +91,52 @@ export function Gallery({ photos }: GalleryProps) {
         </section>
 
         <section className="archive-section" id="gallery">
-          <div className="archive-mobile">
-            {photos.map((photo, index) => (
-              <button
-                type="button"
-                className="archive-item"
-                key={photo.id}
-                onClick={() => openPhoto(photo)}
-                aria-label={`Open ${photo.alt} in the viewer`}
-              >
-                <img src={photo.url} alt={photo.alt} loading={index < 6 ? "eager" : "lazy"} />
-              </button>
-            ))}
-          </div>
-          <div className="archive-columns archive-columns-two">
-            {archiveColumnsTwo.map((column, columnIndex) => (
-              <div className="archive-column" key={columnIndex}>
-                {column.map((photo) => {
-                  const originalIndex = photos.findIndex((item) => item.id === photo.id);
-                  return (
-                    <button type="button" className="archive-item" key={photo.id} onClick={() => openPhoto(photo)} aria-label={`Open ${photo.alt} in the viewer`}>
-                      <img src={photo.url} alt={photo.alt} loading={originalIndex < 6 ? "eager" : "lazy"} />
-                      <span className="archive-item-info"><span>{String(originalIndex + 1).padStart(3, "0")}</span><Maximize2 size={13} strokeWidth={1.5} /></span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-          <div className="archive-columns archive-columns-three">
-            {archiveColumns.map((column, columnIndex) => (
-              <div className="archive-column" key={columnIndex}>
-                {column.map((photo) => {
-                  const originalIndex = photos.findIndex((item) => item.id === photo.id);
-                  return (
-                    <button type="button" className="archive-item" key={photo.id} onClick={() => openPhoto(photo)} aria-label={`Open ${photo.alt} in the viewer`}>
-                      <img src={photo.url} alt={photo.alt} loading={originalIndex < 6 ? "eager" : "lazy"} />
-                      <span className="archive-item-info"><span>{String(originalIndex + 1).padStart(3, "0")}</span><Maximize2 size={13} strokeWidth={1.5} /></span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
+          {columnCount === 1 ? (
+            <div className="archive-mobile">
+              {photos.map((photo, index) => (
+                <button
+                  type="button"
+                  className="archive-item"
+                  key={photo.id}
+                  onClick={() => openPhoto(photo)}
+                  aria-label={`Open ${photo.alt} in the viewer`}
+                >
+                  {renderThumbnail(photo, index, "100vw")}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`archive-columns ${
+                columnCount === 2 ? "archive-columns-two" : "archive-columns-three"
+              }`}
+            >
+              {columns.map((column, columnIndex) => (
+                <div className="archive-column" key={columnIndex}>
+                  {column.map((photo) => {
+                    const originalIndex = photoIndexById.get(photo.id) ?? 0;
+                    const sizes =
+                      columnCount === 2 ? "(max-width: 1100px) 50vw, 50vw" : "33vw";
+                    return (
+                      <button
+                        type="button"
+                        className="archive-item"
+                        key={photo.id}
+                        onClick={() => openPhoto(photo)}
+                        aria-label={`Open ${photo.alt} in the viewer`}
+                      >
+                        {renderThumbnail(photo, originalIndex, sizes)}
+                        <span className="archive-item-info">
+                          <span>{String(originalIndex + 1).padStart(3, "0")}</span>
+                          <Maximize2 size={13} strokeWidth={1.5} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
