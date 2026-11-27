@@ -1,11 +1,38 @@
 import type { Metadata } from "next";
-import { Newsreader } from "next/font/google";
+import {
+  Instrument_Serif,
+  JetBrains_Mono,
+  Space_Grotesk,
+  Syne,
+} from "next/font/google";
 import "./globals.css";
 
-const newsreader = Newsreader({
+const syne = Syne({
   subsets: ["latin"],
+  weight: ["700", "800"],
+  variable: "--font-syne",
+  display: "swap",
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: ["400"],
   style: ["normal", "italic"],
-  variable: "--font-serif",
+  variable: "--font-instrument-serif",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-space-grotesk",
+  display: "swap",
+});
+
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
@@ -15,8 +42,7 @@ export const metadata: Metadata = {
     default: "Thamaraimanalan M — Photography",
     template: "%s | Thamaraimanalan M",
   },
-  description:
-    "Photography by Thamaraimanalan M.",
+  description: "Photography by Thamaraimanalan M.",
   openGraph: {
     title: "Thamaraimanalan M — Photography",
     description: "Photography by Thamaraimanalan M.",
@@ -26,17 +52,29 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * Pre-hydration guard: hides the gallery shell before first paint when the
+ * intro is going to play, so the archive never flashes underneath it.
+ * Skipped when reduced motion is requested or when JS is off. Falls back to revealing the page if the
+ * app hasn't hydrated within 8s.
+ */
+const INTRO_GUARD = `(function(){try{var d=document.documentElement;if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;d.setAttribute("data-intro","pending");setTimeout(function(){if(d.getAttribute("data-intro")==="pending")d.setAttribute("data-intro","timeout")},8000)}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={newsreader.variable}>
-      <body className="bg-black text-[#ebe6dd] antialiased selection:bg-[#c59b6d] selection:text-black font-serif">
-        {children}
-        <div className="grain pointer-events-none fixed inset-0 z-50 opacity-[0.025]" aria-hidden="true" />
-      </body>
+    <html
+      lang="en"
+      className={`${syne.variable} ${instrumentSerif.variable} ${spaceGrotesk.variable} ${jetBrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INTRO_GUARD }} />
+      </head>
+      <body>{children}</body>
     </html>
   );
 }

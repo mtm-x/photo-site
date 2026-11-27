@@ -3,24 +3,26 @@ import { ArrowUpRight } from "lucide-react";
 export function Footer() {
   return (
     <footer className="site-footer">
-      <div className="site-footer-row">
-        <span>© {new Date().getFullYear()} Thamaraimanalan M</span>
-        <div className="site-footer-actions">
+      <div className="site-footer-inner">
+        <div className="site-footer-brand">
+          <p className="site-footer-name">
+            Thamaraimanalan <em className="site-footer-initial">M</em>
+          </p>
+          <p className="site-footer-tagline">Personal photography archive.</p>
+        </div>
+
+        <div className="site-footer-meta">
           <a
             href="https://thamarai.dev"
             target="_blank"
             rel="noreferrer"
-            className="site-footer-action"
+            className="nav-link"
           >
-            thamarai.dev <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+            thamarai.dev
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
           </a>
-          <a href="#top" className="site-footer-action">
-            Back to top ↑
-          </a>
+          <span className="site-footer-copy">© {new Date().getFullYear()}</span>
         </div>
-      </div>
-      <div className="site-footer-wordmark" aria-hidden="true">
-        Thamaraimanalan
       </div>
     </footer>
   );
