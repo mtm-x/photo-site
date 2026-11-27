@@ -1,4 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
+import { ArrowUpRight } from "lucide-react";
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 import { Footer } from "./components/footer";
@@ -231,9 +232,20 @@ export default async function PhotographyPage() {
     <IntroShell photos={pickIntroPhotos(photos)}>
       <main>
         <section className="hero" aria-labelledby="hero-title">
-          <h1 id="hero-title" className="hero-title">
-            Still <em className="hero-title-em">Frames</em>
-          </h1>
+          <div className="hero-inner">
+            <h1 id="hero-title" className="hero-title">
+              Still <em className="hero-title-em">Frames</em>
+            </h1>
+            <a
+              href="https://thamarai.dev"
+              target="_blank"
+              rel="noreferrer"
+              className="nav-link hero-portfolio"
+            >
+              Portfolio
+              <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+            </a>
+          </div>
         </section>
 
         {photos.length > 0 ? (

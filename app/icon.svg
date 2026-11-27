@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="10" fill="#0E0E0E"/>
+  <!-- Viewfinder corner brackets -->
+  <path
+    d="M10 20V12C10 10.9 10.9 10 12 10H20M44 10H52C53.1 10 54 10.9 54 12V20M54 44V52C54 53.1 53.1 54 52 54H44M20 54H12C10.9 54 10 53.1 10 52V44"
+    stroke="#4A4A46"
+    stroke-width="2.5"
+    stroke-linecap="square"
+  />
+  <!-- Editorial italic serif T monogram -->
+  <path
+    d="M20.5 24.5L22.2 19H46.8L45.1 24.5H43.1C43.1 22.1 42.1 21.4 39.2 21.4H35.9L29.9 43.2C29.4 45 29.8 45.6 32.4 45.8L31.9 47.6H21.2L21.7 45.8C24.4 45.6 25.1 45 25.6 43.2L31.6 21.4H28.1C25 21.4 23.6 22.2 22.5 24.5H20.5Z"
+    fill="#F2F2F0"
+  />
+</svg>

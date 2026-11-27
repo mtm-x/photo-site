@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Navigation } from "./nav";
 
 export interface IntroPhoto {
   id: string;
@@ -278,7 +277,6 @@ export function IntroShell({ photos, children }: IntroShellProps) {
   return (
     <>
       <div id="top" ref={shellRef} className="site-shell" inert={run ? true : undefined}>
-        <Navigation />
         {children}
       </div>
       {!run && <BackToTop />}
