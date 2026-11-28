@@ -394,14 +394,12 @@ img {
   pointer-events: none;
 }
 
-/* Centerpiece 3D Dark-Glass Monolith (350px × 600px desktop) */
+/* Centerpiece 3D Dark-Glass Monolith (350px desktop) */
 .hero-monolith {
-  height: min(600px, calc(100dvh - 128px));
-  min-height: 496px;
   pointer-events: auto;
   position: relative;
   transform-style: preserve-3d;
-  width: 350px;
+  width: clamp(260px, calc((100dvh - 180px) * 0.75), 350px);
   will-change: transform;
   z-index: 10;
 }
@@ -409,8 +407,6 @@ img {
 .monolith-face {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  inset: 0;
-  position: absolute;
 }
 
 .monolith-back {
@@ -420,7 +416,9 @@ img {
   border-radius: var(--radius-lg);
   box-shadow: 0 32px 84px rgb(14 14 14 / 0.72);
   display: flex;
+  inset: 0;
   justify-content: center;
+  position: absolute;
   transform: rotateY(180deg);
 }
 
@@ -437,7 +435,8 @@ img {
 .monolith-front {
   display: flex;
   flex-direction: column;
-  padding: 22px 20px 0;
+  padding: 20px 20px 0;
+  position: relative;
   transform: rotateY(0deg);
 }
 
@@ -565,22 +564,12 @@ img {
 }
 
 .monolith-bottom-fade {
-  align-items: flex-end;
-  background: linear-gradient(
-    to top,
-    var(--bg) 28%,
-    rgb(14 14 14 / 0.92) 62%,
-    rgb(14 14 14 / 0) 100%
-  );
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  bottom: 1px;
+  align-items: center;
   display: flex;
   justify-content: center;
-  left: 1px;
-  padding: 56px 20px 20px;
+  padding: 16px 0 20px;
   pointer-events: none;
-  position: absolute;
-  right: 1px;
+  position: relative;
   text-align: center;
   z-index: 6;
 }
@@ -1126,9 +1115,7 @@ img {
   }
 
   .hero-monolith {
-    height: min(532px, calc(100svh - 124px));
-    min-height: 448px;
-    width: min(82vw, 320px);
+    width: min(80vw, 308px, calc((100svh - 210px) * 0.72));
   }
 
   .monolith-glass {
@@ -1142,15 +1129,15 @@ img {
   }
 
   .monolith-front {
-    padding: 20px 18px 0;
+    padding: 16px 16px 0;
   }
 
   .monolith-tagline {
-    font-size: 34px;
+    font-size: 32px;
   }
 
   .monolith-bottom-fade {
-    padding: 48px 18px 20px;
+    padding: 14px 0 18px;
   }
 }
 
