@@ -1,295 +1,814 @@
 "use client";
 
-import { ArrowUp } from "lucide-react";
+import gsap from "gsap";
+import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from "react";
+import { Footer } from "./footer";
+import { Gallery, type Photo } from "./gallery";
 
 export interface IntroPhoto {
   id: string;
+  galleryIndex: number;
   src: string;
-  srcSet?: string;
   auraSrc?: string;
   width: number;
   height: number;
   alt: string;
 }
 
-/* Timeline (ms) */
-const T_OPEN = 60;
-const T_STATEMENT = 1850;
-const T_EXIT = 3550;
-const EXIT_NATURAL = 850;
-const EXIT_SKIP = 450;
+/* ------------------------------------------------------------------------ */
+/* Geometry presets for Phase 2 convergence & Phase 3 diagonal fan-out      */
+/* ------------------------------------------------------------------------ */
 
 /**
- * Motor-drive cut schedule (ms from start).
- * Accelerates slightly through the contact reel, then locks onto the lead plate.
+ * 9 portrait entry vectors from outside all four viewport edges with varied
+ * depth scale (0.75–1.15), Z offset, and subtle rotation.
  */
-const REEL_CUTS = [0, 290, 560, 810, 1080, 1380];
+const CONVERGE_ORIGINS = [
+  { xVw: -0.64, yVh: -0.5, z: 95, scale: 1.12, rotation: -14 },
+  { xVw: -0.06, yVh: -0.66, z: -85, scale: 0.78, rotation: 6 },
+  { xVw: 0.64, yVh: -0.48, z: 115, scale: 1.15, rotation: 13 },
+  { xVw: -0.7, yVh: 0.04, z: -65, scale: 0.84, rotation: -9 },
+  { xVw: 0.58, yVh: -0.6, z: 130, scale: 1.14, rotation: -7 },
+  { xVw: 0.7, yVh: -0.05, z: -90, scale: 0.76, rotation: 10 },
+  { xVw: -0.62, yVh: 0.54, z: 85, scale: 1.08, rotation: 11 },
+  { xVw: 0.08, yVh: 0.68, z: -75, scale: 0.8, rotation: -7 },
+  { xVw: 0.62, yVh: 0.52, z: 105, scale: 1.1, rotation: -12 },
+] as const;
 
-type Mode = "full" | "reduced";
-
-/* ------------------------------------------------------------------------ */
-/* Intro overlay — Editorial Contact Reel + Rack-Focus Italic Title         */
-/* ------------------------------------------------------------------------ */
-
-interface IntroProps {
-  mode: Mode;
-  photos: IntroPhoto[];
-  shellRef: RefObject<HTMLDivElement | null>;
-  onDone: () => void;
+interface FanSpec {
+  id: string;
+  wing: "ul" | "lr";
+  tier: 1 | 2 | 3;
+  zIndex: number;
+  parallaxStrength: number;
+  desktop: { x: number; y: number; rotation: number; scale: number };
 }
 
-function Intro({ mode, photos, shellRef, onDone }: IntroProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const auraRef = useRef<HTMLDivElement>(null);
-  const statementRef = useRef<HTMLDivElement>(null);
-  const skipRef = useRef<() => void>(() => {});
-  const onDoneRef = useRef(onDone);
+/**
+ * 6 diagonal fanned plates ordered inner -> outer symmetrically across
+ * upper-left and lower-right wings. Rendered on desktop (>= 768px) only.
+ */
+const FAN_SPECS: readonly FanSpec[] = [
+  {
+    id: "ul-1",
+    wing: "ul",
+    tier: 1,
+    zIndex: 6,
+    parallaxStrength: 24,
+    desktop: { x: -268, y: -88, rotation: -16, scale: 0.96 },
+  },
+  {
+    id: "lr-1",
+    wing: "lr",
+    tier: 1,
+    zIndex: 6,
+    parallaxStrength: 24,
+    desktop: { x: 268, y: 88, rotation: 16, scale: 0.96 },
+  },
+  {
+    id: "ul-2",
+    wing: "ul",
+    tier: 2,
+    zIndex: 5,
+    parallaxStrength: 17,
+    desktop: { x: -420, y: -168, rotation: -26, scale: 0.9 },
+  },
+  {
+    id: "lr-2",
+    wing: "lr",
+    tier: 2,
+    zIndex: 5,
+    parallaxStrength: 17,
+    desktop: { x: 420, y: 168, rotation: 26, scale: 0.9 },
+  },
+  {
+    id: "ul-3",
+    wing: "ul",
+    tier: 3,
+    zIndex: 4,
+    parallaxStrength: 10,
+    desktop: { x: -552, y: -232, rotation: -36, scale: 0.84 },
+  },
+  {
+    id: "lr-3",
+    wing: "lr",
+    tier: 3,
+    zIndex: 4,
+    parallaxStrength: 10,
+    desktop: { x: 552, y: 232, rotation: 36, scale: 0.84 },
+  },
+];
 
-  // Order the reel so the lead photograph (photos[0]) is the final frame that holds.
-  const reel = photos.length > 1 ? [...photos.slice(1), photos[0]] : photos;
-  const finalIndex = Math.max(0, reel.length - 1);
+function getFanPose(spec: FanSpec, viewportWidth: number) {
+  if (viewportWidth < 768) return null;
+  const ds = Math.min(1, Math.max(0.74, viewportWidth / 1440));
+  return {
+    x: Math.round(spec.desktop.x * ds),
+    y: Math.round(spec.desktop.y * ds),
+    rotation: spec.desktop.rotation,
+    scale: spec.desktop.scale,
+  };
+}
 
-  const [opened, setOpened] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(mode === "reduced" ? finalIndex : 0);
-  const [revealed, setRevealed] = useState(false);
-  const [exitMode, setExitMode] = useState<"natural" | "skip" | null>(null);
+function preloadUrls(urls: string[], capMs: number): Promise<void> {
+  if (urls.length === 0) return Promise.resolve();
+  const unique = Array.from(new Set(urls));
+  const loads = unique.map(
+    (src) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+          if (typeof img.decode === "function") {
+            img.decode().catch(() => undefined).finally(resolve);
+          } else {
+            resolve();
+          }
+        };
+        img.onerror = () => resolve();
+        img.src = src;
+      }),
+  );
 
-  useEffect(() => {
-    onDoneRef.current = onDone;
-  }, [onDone]);
+  return Promise.race([
+    Promise.all(loads).then(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, capMs)),
+  ]);
+}
 
-  const reduced = mode === "reduced";
+/* ------------------------------------------------------------------------ */
+/* Section 1 — Full-Screen Interactive 3D Monolith Hero                     */
+/* ------------------------------------------------------------------------ */
+
+interface HeroIntroProps {
+  photos: IntroPhoto[];
+  hasGallery: boolean;
+  onOpenPhoto: (galleryIndex: number) => void;
+}
+
+export function HeroIntro({
+  photos,
+  hasGallery,
+  onOpenPhoto,
+}: HeroIntroProps) {
+  const stageRef = useRef<HTMLElement>(null);
+  const monolithRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const fanSlotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const fanParallaxRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const revealRefs = useRef<(HTMLElement | null)[]>([]);
+  const skipBtnRef = useRef<HTMLButtonElement>(null);
+  const settledCueRefs = useRef<(HTMLElement | null)[]>([]);
+
+  const tlRef = useRef<gsap.core.Timeline | null>(null);
+  const skipFnRef = useRef<() => void>(() => {});
+  const settledRef = useRef(false);
+  const [settled, setSettled] = useState(false);
+
+  // First 6 prioritized portraits power the 6 featured fanned plates;
+  // next 9 power the 3×3 monolith grid.
+  const fannedPhotos = photos.slice(0, 6);
+  const gridPhotos = photos.slice(6, 15);
+
+  const applySettledFanLayout = useCallback(() => {
+    const vw = window.innerWidth;
+    FAN_SPECS.forEach((spec, idx) => {
+      const slot = fanSlotRefs.current[idx];
+      if (!slot) return;
+      const pose = getFanPose(spec, vw);
+      if (!pose) {
+        gsap.set(slot, { opacity: 0, pointerEvents: "none" });
+        return;
+      }
+      gsap.set(slot, {
+        x: pose.x,
+        y: pose.y,
+        rotation: pose.rotation,
+        scale: pose.scale,
+        opacity: 1,
+        pointerEvents: "auto",
+      });
+    });
+  }, []);
 
   useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const monolith = monolithRef.current;
+    if (!stage || !monolith) return;
+
     const root = document.documentElement;
-    const shell = shellRef.current;
-    const overlay = overlayRef.current;
-    if (!overlay) return;
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const timedOut = root.dataset.intro === "timeout";
 
-    root.dataset.intro = "active";
-    if (shell && !reduced) {
-      shell.style.transformOrigin = `50% ${window.scrollY + window.innerHeight / 2}px`;
-      shell.style.transform = "scale(0.965)";
-      shell.style.transition = "";
-    }
-    overlay.focus({ preventScroll: true });
+    settledRef.current = false;
 
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    let exited = false;
+    const tiles = tileRefs.current.filter(
+      (el): el is HTMLButtonElement => el !== null,
+    );
+    const fanSlots = fanSlotRefs.current.filter(
+      (el): el is HTMLDivElement => el !== null,
+    );
+    const fanParallaxNodes = fanParallaxRefs.current.filter(
+      (el): el is HTMLDivElement => el !== null,
+    );
+    const reveals = revealRefs.current.filter(
+      (el): el is HTMLElement => el !== null,
+    );
+    const settledCues = settledCueRefs.current.filter(
+      (el): el is HTMLElement => el !== null,
+    );
 
-    const beginExit = (kind: "natural" | "skip") => {
-      if (exited) return;
-      exited = true;
-      const dur = kind === "skip" ? EXIT_SKIP : EXIT_NATURAL;
-      setExitMode(kind);
-      if (shell && !reduced) {
-        shell.style.transition = `transform ${dur}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-        shell.style.transform = "scale(1)";
+    const ctx = gsap.context(() => {
+      // Reset any prior parallax offsets on replay.
+      gsap.set(fanParallaxNodes, { x: 0, y: 0 });
+
+      if (prefersReduced || timedOut) {
+        delete root.dataset.intro;
+        gsap.set(monolith, { y: 0, scale: 1, rotateY: 0, opacity: 1 });
+        gsap.set(tiles, {
+          x: 0,
+          y: 0,
+          z: 0,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+        });
+        gsap.set(reveals, { opacity: 1, y: 0 });
+        applySettledFanLayout();
+        if (skipBtnRef.current) {
+          gsap.set(skipBtnRef.current, { opacity: 0, pointerEvents: "none" });
+        }
+        gsap.set(settledCues, { opacity: 1, y: 0, pointerEvents: "auto" });
+        settledRef.current = true;
+        setSettled(true);
+        return;
       }
-      timers.push(setTimeout(() => onDoneRef.current(), dur + 40));
-    };
-    skipRef.current = () => beginExit("skip");
 
-    const onKey = (e: KeyboardEvent) => {
+      setSettled(false);
+      root.dataset.intro = "active";
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      // Kick off parallel preload of all 15 w_480 portraits immediately so they
+      // decode during Phase 1 (0.0s – 1.2s) before Phase 2 convergence begins.
+      void preloadUrls(
+        photos.map((p) => p.src),
+        1200,
+      );
+
+      // Set initial states cleanly before first frame.
+      gsap.set(monolith, {
+        y: vh * 1.1,
+        scale: 0.88,
+        rotateY: 180,
+        opacity: 1,
+        force3D: true,
+      });
+
+      tiles.forEach((tile, idx) => {
+        const origin = CONVERGE_ORIGINS[idx % CONVERGE_ORIGINS.length];
+        gsap.set(tile, {
+          x: Math.round(origin.xVw * vw),
+          y: Math.round(origin.yVh * vh),
+          z: origin.z,
+          scale: origin.scale,
+          rotation: origin.rotation,
+          opacity: 0,
+          force3D: true,
+        });
+      });
+
+      gsap.set(reveals, { opacity: 0, y: 12 });
+
+      fanSlots.forEach((slot) => {
+        gsap.set(slot, {
+          x: 0,
+          y: 0,
+          rotation: 0,
+          scale: 0.72,
+          opacity: 0,
+          pointerEvents: "none",
+          force3D: true,
+        });
+      });
+
+      if (skipBtnRef.current) {
+        gsap.set(skipBtnRef.current, { opacity: 1, pointerEvents: "auto" });
+      }
+      gsap.set(settledCues, { opacity: 0, y: 8, pointerEvents: "none" });
+
+      const finishSequence = () => {
+        if (settledRef.current) return;
+        delete root.dataset.intro;
+        settledRef.current = true;
+        setSettled(true);
+      };
+
+      const tl = gsap.timeline({
+        defaults: { overwrite: "auto" },
+        onComplete: finishSequence,
+      });
+
+      // Phase 1 (0.0s – 1.5s): Monolith rise from below + 180° 3D flip.
+      tl.to(
+        monolith,
+        {
+          y: 0,
+          scale: 1,
+          rotateY: 0,
+          duration: 1.5,
+          ease: "power3.out",
+        },
+        0,
+      );
+
+      // Phase 2 (1.2s – 2.9s): 9 portrait photos converge from all four edges into 3×3 grid.
+      tl.to(
+        tiles,
+        {
+          opacity: 1,
+          duration: 0.28,
+          stagger: 0.05,
+          ease: "power2.out",
+        },
+        1.2,
+      );
+      tl.to(
+        tiles,
+        {
+          x: 0,
+          y: 0,
+          z: 0,
+          scale: 1,
+          rotation: 0,
+          duration: 1.3,
+          stagger: 0.05,
+          ease: "power3.inOut",
+        },
+        1.2,
+      );
+
+      // Phase 3 (2.9s – 4.5s): Brand reveal + diagonal 6-plate fan-out.
+      tl.to(
+        reveals,
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.78,
+          stagger: 0.08,
+          ease: "power2.out",
+        },
+        2.9,
+      );
+
+      let visibleFanOrder = 0;
+      FAN_SPECS.forEach((spec, idx) => {
+        const slot = fanSlotRefs.current[idx];
+        if (!slot) return;
+        const pose = getFanPose(spec, vw);
+        if (!pose) return;
+
+        tl.to(
+          slot,
+          {
+            x: pose.x,
+            y: pose.y,
+            rotation: pose.rotation,
+            scale: pose.scale,
+            opacity: 1,
+            pointerEvents: "auto",
+            duration: 1.25,
+            ease: "power3.out",
+          },
+          2.9 + visibleFanOrder * 0.07,
+        );
+        visibleFanOrder += 1;
+      });
+
+      // Fade out Skip and reveal bottom Scroll cue + quiet Portfolio link.
+      if (skipBtnRef.current) {
+        tl.to(
+          skipBtnRef.current,
+          {
+            opacity: 0,
+            pointerEvents: "none",
+            duration: 0.35,
+            ease: "power2.out",
+          },
+          4.0,
+        );
+      }
+
+      tl.to(
+        settledCues,
+        {
+          opacity: 1,
+          y: 0,
+          pointerEvents: "auto",
+          duration: 0.45,
+          ease: "power2.out",
+        },
+        4.05,
+      );
+
+      tlRef.current = tl;
+
+      skipFnRef.current = () => {
+        if (settledRef.current) return;
+        tl.progress(1);
+        finishSequence();
+      };
+    }, stage);
+
+    // Hard safety net so backgrounded tabs can never stay scroll-locked.
+    const safetyTimer = window.setTimeout(() => {
+      if (!settledRef.current) {
+        skipFnRef.current();
+      }
+    }, 6500);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (settledRef.current) return;
       if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        skipRef.current();
+        skipFnRef.current();
       }
     };
-    window.addEventListener("keydown", onKey);
-
-    /* Schedule editorial beats via timers so the sequence never stalls */
-    timers.push(setTimeout(() => setOpened(true), T_OPEN));
-
-    if (!reduced && reel.length > 1) {
-      for (let i = 1; i < reel.length; i++) {
-        const cutAt =
-          REEL_CUTS[i] ??
-          REEL_CUTS[REEL_CUTS.length - 1] + (i - REEL_CUTS.length + 1) * 220;
-        timers.push(setTimeout(() => setActiveIndex(i), cutAt));
-      }
-    }
-
-    timers.push(setTimeout(() => setRevealed(true), T_STATEMENT));
-    timers.push(setTimeout(() => beginExit("natural"), T_EXIT));
-
-    /* Subtle pointer parallax (purely additive — never blocks timeline) */
-    let raf = 0;
-    const onPointer = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || reduced) return;
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = (e.clientY / window.innerHeight) * 2 - 1;
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        if (stageRef.current) {
-          stageRef.current.style.transform = `translate3d(${(-nx * 10).toFixed(1)}px, ${(-ny * 7).toFixed(1)}px, 0)`;
-        }
-        if (auraRef.current) {
-          auraRef.current.style.transform = `translate3d(${(nx * 20).toFixed(1)}px, ${(ny * 14).toFixed(1)}px, 0) scale(1.18)`;
-        }
-        if (statementRef.current) {
-          statementRef.current.style.transform = `translate3d(${(nx * 5).toFixed(1)}px, ${(ny * 4).toFixed(1)}px, 0)`;
-        }
-      });
-    };
-    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
 
     return () => {
-      timers.forEach(clearTimeout);
-      cancelAnimationFrame(raf);
-      window.removeEventListener("pointermove", onPointer);
-      window.removeEventListener("keydown", onKey);
-      skipRef.current = () => {};
-      if (shell) {
-        shell.style.transform = "";
-        shell.style.transformOrigin = "";
-        shell.style.transition = "";
-      }
+      window.clearTimeout(safetyTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      skipFnRef.current = () => {};
+      tlRef.current = null;
+      ctx.revert();
       delete root.dataset.intro;
     };
-  }, [reduced, reel.length, shellRef]);
+  }, [applySettledFanLayout, photos]);
 
-  const activePhoto = reel[activeIndex] ?? reel[0];
+  // Keep diagonal fan positions responsive on resize once settled.
+  useEffect(() => {
+    if (!settled) return;
+    const onResize = () => applySettledFanLayout();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [applySettledFanLayout, settled]);
+
+  // Post-intro cursor parallax on desktop (pointer: fine & >= 768px) via gsap.quickTo.
+  useEffect(() => {
+    if (!settled) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const desktopPointer = window.matchMedia(
+      "(pointer: fine) and (min-width: 768px)",
+    );
+    if (prefersReduced || !desktopPointer.matches) return;
+
+    const movers = FAN_SPECS.map((spec, idx) => {
+      const node = fanParallaxRefs.current[idx];
+      if (!node) return null;
+      return {
+        strength: spec.parallaxStrength,
+        xTo: gsap.quickTo(node, "x", { duration: 0.65, ease: "power3.out" }),
+        yTo: gsap.quickTo(node, "y", { duration: 0.65, ease: "power3.out" }),
+      };
+    }).filter(
+      (
+        item,
+      ): item is {
+        strength: number;
+        xTo: gsap.QuickToFunc;
+        yTo: gsap.QuickToFunc;
+      } => item !== null,
+    );
+
+    const onMouseMove = (e: MouseEvent) => {
+      const rect = stage.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+      for (const mover of movers) {
+        mover.xTo(nx * mover.strength);
+        mover.yTo(ny * mover.strength * 0.72);
+      }
+    };
+
+    const onMouseLeave = () => {
+      for (const mover of movers) {
+        mover.xTo(0);
+        mover.yTo(0);
+      }
+    };
+
+    stage.addEventListener("mousemove", onMouseMove, { passive: true });
+    stage.addEventListener("mouseleave", onMouseLeave);
+    return () => {
+      stage.removeEventListener("mousemove", onMouseMove);
+      stage.removeEventListener("mouseleave", onMouseLeave);
+    };
+  }, [settled]);
+
+  const handleStageClick = () => {
+    if (!settledRef.current) {
+      skipFnRef.current();
+    }
+  };
+
+  const handleScrollToGallery = () => {
+    const target = document.getElementById("gallery");
+    if (!target) return;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    target.scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+  };
 
   return (
-    <div
-      ref={overlayRef}
-      className="intro"
-      data-mode={mode}
-      data-opened={opened || undefined}
-      data-revealed={revealed || undefined}
-      data-exiting={exitMode ?? undefined}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Intro"
-      tabIndex={-1}
-      onClick={() => skipRef.current()}
+    <section
+      ref={stageRef}
+      className="hero-stage"
+      aria-label="Thamaraimanalan M photography showcase"
+      data-settled={settled || undefined}
+      onClick={handleStageClick}
     >
-      {/* Ambient blurred color wash pulled from the live photograph */}
-      {activePhoto && (
-        <div ref={auraRef} className="intro-aura" aria-hidden="true">
-          <img src={activePhoto.auraSrc ?? activePhoto.src} alt="" decoding="async" />
+      {/* Centered soft slate-charcoal radial glow */}
+      <div className="hero-radial-glow" aria-hidden="true" />
+
+      {/* Quiet top-right website link revealed after Phase 3 */}
+      <a
+        ref={(el) => {
+          settledCueRefs.current[0] = el;
+        }}
+        href="https://thamarai.dev"
+        target="_blank"
+        rel="noreferrer"
+        className="hero-site-link hero-animated"
+        tabIndex={settled ? 0 : -1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span>thamarai.dev</span>
+        <ArrowUpRight
+          className="site-link-icon"
+          size={13}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      </a>
+
+      {/* 3D Perspective Stage */}
+      <div className="hero-perspective">
+        {/* 6 Diagonal Fanned Featured Portrait Plates (strictly behind monolith) */}
+        <div className="hero-fan-layer" aria-label="Featured photographs">
+          {FAN_SPECS.map((spec, idx) => {
+            const photo = fannedPhotos[idx];
+            return (
+              <div
+                key={spec.id}
+                ref={(el) => {
+                  fanSlotRefs.current[idx] = el;
+                }}
+                className="hero-fan-slot hero-animated"
+                style={{ zIndex: spec.zIndex }}
+              >
+                <div
+                  ref={(el) => {
+                    fanParallaxRefs.current[idx] = el;
+                  }}
+                  className="hero-fan-parallax"
+                >
+                  {photo ? (
+                    <button
+                      type="button"
+                      className="hero-fan-card"
+                      tabIndex={settled ? 0 : -1}
+                      aria-label={`Open featured photograph ${idx + 1} in viewer`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!settledRef.current) {
+                          skipFnRef.current();
+                          return;
+                        }
+                        onOpenPhoto(photo.galleryIndex);
+                      }}
+                    >
+                      <img
+                        src={photo.src}
+                        alt={photo.alt || "Featured photograph"}
+                        width={photo.width}
+                        height={photo.height}
+                        loading="eager"
+                        fetchPriority="high"
+                        decoding="async"
+                      />
+                    </button>
+                  ) : (
+                    <div className="hero-fan-card hero-fan-placeholder" aria-hidden="true" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
-      )}
 
-      {/* Subtle tactile film grain + vignette */}
-      <div className="intro-grain" aria-hidden="true" />
-      <div className="intro-vignette" aria-hidden="true" />
+        {/* Dedicated 3D perspective stage for centerpiece monolith (strictly above fanned cards) */}
+        <div className="hero-monolith-stage">
+          <div
+            ref={monolithRef}
+            className="hero-monolith hero-animated"
+            onClick={(e) => {
+              if (settledRef.current) e.stopPropagation();
+            }}
+          >
+          {/* Back face (visible during initial 180° flip) */}
+          <div className="monolith-face monolith-back" aria-hidden="true">
+            <span className="monolith-monogram">M</span>
+          </div>
 
-      {/* Centered editorial aperture frame with motor-drive contact reel */}
-      <div ref={stageRef} className="intro-stage" aria-hidden="true">
-        <div className="intro-aperture">
-          {reel.map((photo, idx) => (
-            <div
-              key={photo.id}
-              className="intro-reel-slide"
-              data-active={idx === activeIndex || undefined}
-              data-final={idx === finalIndex || undefined}
-            >
-              <img
-                src={photo.src}
-                srcSet={photo.srcSet}
-                sizes="(max-width: 640px) 84vw, 48vw"
-                alt=""
-                width={photo.width}
-                height={photo.height}
-                loading="eager"
-                fetchPriority={idx === finalIndex ? "high" : undefined}
-                decoding="async"
+          {/* Front face */}
+          <div className="monolith-face monolith-front">
+            <div className="monolith-glass" aria-hidden="true" />
+
+            <header className="monolith-header">
+              <h1
+                ref={(el) => {
+                  revealRefs.current[0] = el;
+                }}
+                className="monolith-title"
+              >
+                Thamaraimanalan M
+              </h1>
+            </header>
+
+            <div className="monolith-grid-shell">
+              <div className="monolith-grid">
+                {Array.from({ length: 9 }).map((_, idx) => {
+                  const photo = gridPhotos[idx];
+                  return (
+                    <button
+                      key={photo ? `tile-${idx}-${photo.id}` : `tile-empty-${idx}`}
+                      ref={(el) => {
+                        tileRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      className="monolith-tile"
+                      tabIndex={settled && photo ? 0 : -1}
+                      disabled={!photo}
+                      aria-label={
+                        photo
+                          ? `Open showcase photograph ${idx + 1} in viewer`
+                          : undefined
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!settledRef.current) {
+                          skipFnRef.current();
+                          return;
+                        }
+                        if (photo) onOpenPhoto(photo.galleryIndex);
+                      }}
+                    >
+                      {photo ? (
+                        <img
+                          src={photo.src}
+                          alt={photo.alt || "Photograph"}
+                          width={photo.width}
+                          height={photo.height}
+                          loading="eager"
+                          fetchPriority="high"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span className="monolith-tile-empty" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                ref={(el) => {
+                  revealRefs.current[1] = el;
+                }}
+                className="monolith-inner-vignette"
+                aria-hidden="true"
               />
             </div>
-          ))}
-          <div className="intro-veil" />
+
+            <div
+              ref={(el) => {
+                revealRefs.current[2] = el;
+              }}
+              className="monolith-bottom-fade"
+            >
+              <p className="monolith-tagline">
+                Pictures I
+                <br />
+                <em className="monolith-tagline-em">liked so much</em>
+              </p>
+            </div>
+          </div>
+          </div>
         </div>
       </div>
 
-      {/* Editorial italic statement with optical rack-focus reveal */}
-      <div ref={statementRef} className="intro-statement">
-        <div className="intro-statement-inner">
-          <span className="intro-mask">
-            <span className="intro-line">
-              Pictures I <em className="intro-em">liked so much</em>
-            </span>
-          </span>
-          <span className="intro-rule" aria-hidden="true" />
-          <span className="intro-mask">
-            <span className="intro-byline">— by Thamaraimanalan</span>
-          </span>
-        </div>
-      </div>
-
-      {/* Quiet hairline progress along bottom edge */}
-      <div className="intro-progress" aria-hidden="true">
-        <div className="intro-progress-bar" />
-      </div>
-
+      {/* Instant Skip escape hatch (active during intro sequence) */}
       <button
+        ref={skipBtnRef}
         type="button"
-        className="intro-skip"
+        className="hero-skip hero-animated"
+        tabIndex={settled ? -1 : 0}
+        aria-hidden={settled}
         onClick={(e) => {
           e.stopPropagation();
-          skipRef.current();
+          skipFnRef.current();
         }}
       >
         Skip
       </button>
-    </div>
+
+      {/* Bottom Scroll cue (revealed after Phase 3 settles) */}
+      {hasGallery && (
+        <button
+          ref={(el) => {
+            settledCueRefs.current[1] = el;
+          }}
+          type="button"
+          className="hero-scroll-cue hero-animated"
+          tabIndex={settled ? 0 : -1}
+          aria-hidden={!settled}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleScrollToGallery();
+          }}
+        >
+          <span>Scroll</span>
+          <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      )}
+    </section>
   );
 }
 
 /* ------------------------------------------------------------------------ */
-/* Shell: plays the intro on every load + mounts the floating back-to-top   */
+/* Unified Client Showcase Shell (Hero + Pure Gallery + Lightbox + Footer)  */
 /* ------------------------------------------------------------------------ */
 
-interface IntroShellProps {
-  photos: IntroPhoto[];
-  children: ReactNode;
+interface PhotographyShowcaseProps {
+  photos: Photo[];
+  heroPhotos: IntroPhoto[];
+  copyrightYear: number;
 }
 
-export function IntroShell({ photos, children }: IntroShellProps) {
-  const shellRef = useRef<HTMLDivElement>(null);
-  const [run, setRun] = useState<{ key: number; mode: Mode } | null>(null);
-
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (prefersReduced || root.dataset.intro === "timeout") {
-      if (root.dataset.intro === "pending") delete root.dataset.intro;
-      return;
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only decision synced before paint; server render must stay intro-free
-    setRun({ key: 0, mode: "full" });
-  }, []);
-
-  const finish = useCallback(() => setRun(null), []);
+export function PhotographyShowcase({
+  photos,
+  heroPhotos,
+  copyrightYear,
+}: PhotographyShowcaseProps) {
+  const [lightboxIndex, setLightboxIndex] = useState(-1);
 
   return (
-    <>
-      <div id="top" ref={shellRef} className="site-shell" inert={run ? true : undefined}>
-        {children}
-      </div>
-      {!run && <BackToTop />}
-      {run && (
-        <Intro
-          key={run.key}
-          mode={run.mode}
-          photos={photos}
-          shellRef={shellRef}
-          onDone={finish}
+    <div id="top" className="site-shell">
+      <main>
+        <HeroIntro
+          photos={heroPhotos}
+          hasGallery={photos.length > 0}
+          onOpenPhoto={setLightboxIndex}
         />
-      )}
-    </>
+
+        {photos.length > 0 ? (
+          <Gallery
+            photos={photos}
+            lightboxIndex={lightboxIndex}
+            onLightboxIndexChange={setLightboxIndex}
+          />
+        ) : (
+          <section className="state-cell" id="gallery" role="status">
+            <p className="state-label">00 // Archive empty</p>
+            <p className="state-copy">
+              No photographs could be loaded from the archive. Check the
+              Cloudinary credentials and the <code>portfolio</code> folder, then
+              reload this page.
+            </p>
+          </section>
+        )}
+      </main>
+
+      <Footer copyrightYear={copyrightYear} />
+      <BackToTop />
+    </div>
   );
 }
 
@@ -303,7 +822,7 @@ function BackToTop() {
   useEffect(() => {
     const update = () => {
       const y = window.scrollY || document.documentElement.scrollTop;
-      setVisible(y > 300);
+      setVisible(y > Math.max(420, window.innerHeight * 0.7));
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -323,7 +842,9 @@ function BackToTop() {
       tabIndex={visible ? 0 : -1}
       aria-hidden={!visible}
       onClick={() => {
-        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const reduce = window.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
         window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
       }}
     >

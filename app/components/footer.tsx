@@ -1,6 +1,10 @@
 import { ArrowUpRight } from "lucide-react";
 
-export function Footer() {
+interface FooterProps {
+  copyrightYear: number;
+}
+
+export function Footer({ copyrightYear }: FooterProps) {
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
@@ -16,12 +20,17 @@ export function Footer() {
             href="https://thamarai.dev"
             target="_blank"
             rel="noreferrer"
-            className="nav-link"
+            className="site-link"
           >
-            thamarai.dev
-            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span>thamarai.dev</span>
+            <ArrowUpRight
+              className="site-link-icon"
+              size={14}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
           </a>
-          <span className="site-footer-copy">© {new Date().getFullYear()}</span>
+          <span className="site-footer-copy">© {copyrightYear}</span>
         </div>
       </div>
     </footer>

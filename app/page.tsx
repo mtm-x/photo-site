@@ -1,10 +1,8 @@
 import { v2 as cloudinary } from "cloudinary";
-import { ArrowUpRight } from "lucide-react";
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
-import { Footer } from "./components/footer";
-import { Gallery, type Photo } from "./components/gallery";
-import { IntroShell, type IntroPhoto } from "./components/intro";
+import type { Photo } from "./components/gallery";
+import { PhotographyShowcase, type IntroPhoto } from "./components/intro";
 
 export const metadata: Metadata = {
   title: "Thamaraimanalan M — Photography",
@@ -180,6 +178,7 @@ async function getPhotos(): Promise<Photo[]> {
         id: photo.public_id,
         url: lightboxUrl,
         thumbUrl: thumb720,
+        heroThumbUrl: thumb480,
         thumbSrcSet: `${thumb480} 480w, ${thumb720} 720w, ${thumb960} 960w`,
         auraUrl,
         publicId: photo.public_id,
@@ -201,20 +200,69 @@ async function getPhotos(): Promise<Photo[]> {
   }
 }
 
-/** Reuse the first 6 prioritized gallery photos so the browser cache is shared with Row 1–2. */
-function pickIntroPhotos(photos: Photo[]): IntroPhoto[] {
-  const pool = photos.slice(0, 6);
-  const leadIndex = Math.max(
-    0,
-    pool.findIndex((photo) => photo.tags?.includes("ultimate")),
-  );
-  const ordered = [pool[leadIndex], ...pool.filter((_, i) => i !== leadIndex)]
-    .filter(Boolean);
+/**
+ * Pick 15 prioritized portrait-leaning Cloudinary photos (using w_480 transforms
+ * shared with the browser cache via thumbSrcSet): 6 featured fanned plates +
+ * 9 monolith 3×3 grid plates.
+ */
+function pickHeroPhotos(photos: Photo[]): IntroPhoto[] {
+  if (photos.length === 0) return [];
 
-  return ordered.map((photo) => ({
+  const indexed = photos.map((photo, galleryIndex) => ({ photo, galleryIndex }));
+  const isPriority = (photo: Photo) =>
+    Boolean(
+      photo.tags?.some((tag) => PRIORITY_TAGS.includes(tag)),
+    );
+  const isUltimate = (photo: Photo) => Boolean(photo.tags?.includes("ultimate"));
+  const isPortraitish = (photo: Photo) =>
+    photo.width > 0 && photo.height > 0 ? photo.height >= photo.width * 0.92 : true;
+
+  const ranked = [
+    ...indexed.filter(({ photo }) => isUltimate(photo) && isPortraitish(photo)),
+    ...indexed.filter(
+      ({ photo }) => isPriority(photo) && !isUltimate(photo) && isPortraitish(photo),
+    ),
+    ...indexed.filter(({ photo }) => isUltimate(photo) && !isPortraitish(photo)),
+    ...indexed.filter(
+      ({ photo }) => isPriority(photo) && !isUltimate(photo) && !isPortraitish(photo),
+    ),
+    ...indexed.filter(({ photo }) => !isPriority(photo) && isPortraitish(photo)),
+    ...indexed.filter(({ photo }) => !isPriority(photo) && !isPortraitish(photo)),
+  ];
+
+  const unique: typeof indexed = [];
+  const seen = new Set<string>();
+  for (const entry of ranked) {
+    if (seen.has(entry.photo.id)) continue;
+    seen.add(entry.photo.id);
+    unique.push(entry);
+  }
+
+  // Spread evenly across top prioritized candidates so consecutive burst shots
+  // don't cluster side-by-side in the fanned cards or 3×3 grid.
+  const picked: typeof indexed = [];
+  if (unique.length >= 15) {
+    const pool = unique.slice(0, Math.min(unique.length, 30));
+    const step = pool.length / 15;
+    const used = new Set<number>();
+    for (let i = 0; i < 15; i++) {
+      const idx = Math.min(pool.length - 1, Math.floor(i * step));
+      used.add(idx);
+      picked.push(pool[idx]);
+    }
+    for (let i = 0; picked.length < 15 && i < pool.length; i++) {
+      if (!used.has(i)) picked.push(pool[i]);
+    }
+  } else {
+    for (let i = 0; i < 15; i++) {
+      picked.push(unique[i % unique.length]);
+    }
+  }
+
+  return picked.map(({ photo, galleryIndex }) => ({
     id: photo.id,
-    src: photo.thumbUrl ?? photo.url,
-    srcSet: photo.thumbSrcSet,
+    galleryIndex,
+    src: photo.heroThumbUrl ?? photo.thumbUrl ?? photo.url,
     auraSrc: photo.auraUrl,
     width: photo.width,
     height: photo.height,
@@ -227,41 +275,14 @@ export default async function PhotographyPage() {
   cacheLife("hours");
 
   const photos = await getPhotos();
+  const heroPhotos = pickHeroPhotos(photos);
+  const copyrightYear = new Date().getFullYear();
 
   return (
-    <IntroShell photos={pickIntroPhotos(photos)}>
-      <main>
-        <section className="hero" aria-labelledby="hero-title">
-          <div className="hero-inner">
-            <h1 id="hero-title" className="hero-title">
-              Still <em className="hero-title-em">Frames</em>
-            </h1>
-            <a
-              href="https://thamarai.dev"
-              target="_blank"
-              rel="noreferrer"
-              className="nav-link hero-portfolio"
-            >
-              Portfolio
-              <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
-            </a>
-          </div>
-        </section>
-
-        {photos.length > 0 ? (
-          <Gallery photos={photos} />
-        ) : (
-          <section className="state-cell" role="status">
-            <p className="state-label">00 // Archive empty</p>
-            <p className="state-copy">
-              No photographs could be loaded from the archive. Check the
-              Cloudinary credentials and the <code>portfolio</code> folder, then
-              reload this page.
-            </p>
-          </section>
-        )}
-      </main>
-      <Footer />
-    </IntroShell>
+    <PhotographyShowcase
+      photos={photos}
+      heroPhotos={heroPhotos}
+      copyrightYear={copyrightYear}
+    />
   );
 }

@@ -3,15 +3,14 @@
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Lightbox from "yet-another-react-lightbox";
-import Counter from "yet-another-react-lightbox/plugins/counter";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import "yet-another-react-lightbox/styles.css";
-import "yet-another-react-lightbox/plugins/counter.css";
 
 export interface Photo {
   id: string;
   url: string;
   thumbUrl?: string;
+  heroThumbUrl?: string;
   thumbSrcSet?: string;
   auraUrl?: string;
   publicId?: string;
@@ -28,6 +27,8 @@ export interface Photo {
 
 interface GalleryProps {
   photos: Photo[];
+  lightboxIndex?: number;
+  onLightboxIndexChange?: (index: number) => void;
 }
 
 type Layout = "mobile" | "tablet" | "desktop";
@@ -107,11 +108,23 @@ function buildBands(photos: Photo[], layout: Layout): Band[] {
 const INITIAL_BATCH = 24;
 const BATCH_SIZE = 24;
 
-export function Gallery({ photos }: GalleryProps) {
-  const [lightboxIndex, setLightboxIndex] = useState(-1);
+function padCounter(value: number, total: number): string {
+  const digits = Math.max(2, String(total).length);
+  return String(value).padStart(digits, "0");
+}
+
+export function Gallery({
+  photos,
+  lightboxIndex: controlledIndex,
+  onLightboxIndexChange,
+}: GalleryProps) {
+  const [internalIndex, setInternalIndex] = useState(-1);
   const [layout, setLayout] = useState<Layout>("desktop");
   const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const lightboxIndex = controlledIndex ?? internalIndex;
+  const setLightboxIndex = onLightboxIndexChange ?? setInternalIndex;
 
   useEffect(() => {
     const mobileQuery = window.matchMedia("(max-width: 640px)");
@@ -170,6 +183,22 @@ export function Gallery({ photos }: GalleryProps) {
   const markLoaded = (img: HTMLImageElement | null) => {
     if (img?.complete && img.naturalWidth > 0) img.dataset.loaded = "true";
   };
+
+  const slides = useMemo(
+    () =>
+      photos.map((photo) => ({
+        src: photo.url,
+        alt: photo.alt,
+        width: photo.width,
+        height: photo.height,
+      })),
+    [photos],
+  );
+
+  const activePhoto =
+    lightboxIndex >= 0 && lightboxIndex < photos.length
+      ? photos[lightboxIndex]
+      : null;
 
   return (
     <section className="archive" id="gallery" aria-label="Photograph gallery">
@@ -242,24 +271,40 @@ export function Gallery({ photos }: GalleryProps) {
       <Lightbox
         open={lightboxIndex >= 0}
         close={() => setLightboxIndex(-1)}
-        index={lightboxIndex}
-        slides={photos.map((photo) => ({
-          src: photo.url,
-          alt: photo.alt,
-          width: photo.width,
-          height: photo.height,
-        }))}
+        index={Math.max(0, lightboxIndex)}
+        slides={slides}
         carousel={{ preload: 1 }}
-        plugins={[Zoom, Counter]}
-        counter={{ container: { style: { top: "unset", bottom: 0 } } }}
+        plugins={[Zoom]}
         zoom={{ maxZoomPixelRatio: 3, scrollToZoom: true }}
         animation={{ fade: 300, swipe: 300 }}
+        on={{
+          view: ({ index }) => {
+            if (lightboxIndex >= 0 && index !== lightboxIndex) {
+              setLightboxIndex(index);
+            }
+          },
+        }}
         render={{
           iconClose: () => <X {...ICON} />,
           iconPrev: () => <ChevronLeft {...ICON} />,
           iconNext: () => <ChevronRight {...ICON} />,
           iconZoomIn: () => <ZoomIn {...ICON} />,
           iconZoomOut: () => <ZoomOut {...ICON} />,
+          controls: () => (
+            <>
+              {activePhoto?.auraUrl && (
+                <div className="lightbox-aura" aria-hidden="true">
+                  <img src={activePhoto.auraUrl} alt="" decoding="async" />
+                </div>
+              )}
+              {lightboxIndex >= 0 && photos.length > 0 && (
+                <div className="lightbox-counter" aria-live="polite">
+                  {padCounter(lightboxIndex + 1, photos.length)} /{" "}
+                  {padCounter(photos.length, photos.length)}
+                </div>
+              )}
+            </>
+          ),
         }}
       />
     </section>
