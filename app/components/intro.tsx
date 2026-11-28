@@ -1,6 +1,7 @@
 "use client";
 
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowDown, ArrowUp, ArrowUpRight } from "lucide-react";
 import {
   useCallback,
@@ -11,6 +12,10 @@ import {
 } from "react";
 import { Footer } from "./footer";
 import { Gallery, type Photo } from "./gallery";
+
+if (typeof window !== "undefined") {
+  gsap.registerPlugin(ScrollTrigger);
+}
 
 export interface IntroPhoto {
   id: string;
@@ -159,9 +164,13 @@ export function HeroIntro({
   onOpenPhoto,
 }: HeroIntroProps) {
   const stageRef = useRef<HTMLElement>(null);
+  const monolithStageRef = useRef<HTMLDivElement>(null);
+  const monolithTiltRef = useRef<HTMLDivElement>(null);
+  const monolithSheenRef = useRef<HTMLDivElement>(null);
   const monolithRef = useRef<HTMLDivElement>(null);
   const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const fanSlotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const fanScrollRefs = useRef<(HTMLDivElement | null)[]>([]);
   const fanParallaxRefs = useRef<(HTMLDivElement | null)[]>([]);
   const revealRefs = useRef<(HTMLElement | null)[]>([]);
   const skipBtnRef = useRef<HTMLButtonElement>(null);
@@ -464,7 +473,7 @@ export function HeroIntro({
     return () => window.removeEventListener("resize", onResize);
   }, [applySettledFanLayout, settled]);
 
-  // Post-intro cursor parallax on desktop (pointer: fine & >= 768px) via gsap.quickTo.
+  // Post-intro desktop cursor parallax on fanned cards + subtle 3D glass tilt & sheen on monolith.
   useEffect(() => {
     if (!settled) return;
     const stage = stageRef.current;
@@ -496,14 +505,55 @@ export function HeroIntro({
       } => item !== null,
     );
 
+    const monolithTilt = monolithTiltRef.current;
+    const monolithSheen = monolithSheenRef.current;
+
+    const tiltXTo = monolithTilt
+      ? gsap.quickTo(monolithTilt, "rotationX", {
+          duration: 0.72,
+          ease: "power3.out",
+        })
+      : null;
+    const tiltYTo = monolithTilt
+      ? gsap.quickTo(monolithTilt, "rotationY", {
+          duration: 0.72,
+          ease: "power3.out",
+        })
+      : null;
+    const sheenXTo = monolithSheen
+      ? gsap.quickTo(monolithSheen, "x", {
+          duration: 0.55,
+          ease: "power3.out",
+        })
+      : null;
+    const sheenYTo = monolithSheen
+      ? gsap.quickTo(monolithSheen, "y", {
+          duration: 0.55,
+          ease: "power3.out",
+        })
+      : null;
+    const sheenOpacityTo = monolithSheen
+      ? gsap.quickTo(monolithSheen, "opacity", {
+          duration: 0.45,
+          ease: "power2.out",
+        })
+      : null;
+
     const onMouseMove = (e: MouseEvent) => {
       const rect = stage.getBoundingClientRect();
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+
       for (const mover of movers) {
         mover.xTo(nx * mover.strength);
         mover.yTo(ny * mover.strength * 0.72);
       }
+
+      tiltYTo?.(nx * 4.2);
+      tiltXTo?.(-ny * 3.4);
+      sheenXTo?.(nx * 145);
+      sheenYTo?.(ny * 225);
+      sheenOpacityTo?.(1);
     };
 
     const onMouseLeave = () => {
@@ -511,6 +561,11 @@ export function HeroIntro({
         mover.xTo(0);
         mover.yTo(0);
       }
+      tiltYTo?.(0);
+      tiltXTo?.(0);
+      sheenXTo?.(0);
+      sheenYTo?.(0);
+      sheenOpacityTo?.(0);
     };
 
     stage.addEventListener("mousemove", onMouseMove, { passive: true });
@@ -519,6 +574,76 @@ export function HeroIntro({
       stage.removeEventListener("mousemove", onMouseMove);
       stage.removeEventListener("mouseleave", onMouseLeave);
     };
+  }, [settled]);
+
+  // Scroll-linked editorial handoff from Hero into Gallery Row 1.
+  useEffect(() => {
+    if (!settled) return;
+    const stage = stageRef.current;
+    const monolithStage = monolithStageRef.current;
+    if (!stage || !monolithStage) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      const scrollTl = gsap.timeline({
+        scrollTrigger: {
+          trigger: stage,
+          start: "top top",
+          end: "bottom top",
+          scrub: 0.35,
+          invalidateOnRefresh: true,
+        },
+      });
+
+      scrollTl.to(
+        monolithStage,
+        {
+          scale: 0.94,
+          y: -36,
+          opacity: 0.45,
+          ease: "none",
+          duration: 1,
+        },
+        0,
+      );
+
+      FAN_SPECS.forEach((spec, idx) => {
+        const scrollNode = fanScrollRefs.current[idx];
+        if (!scrollNode) return;
+        const dir = spec.wing === "ul" ? -1 : 1;
+        scrollTl.to(
+          scrollNode,
+          {
+            x: dir * (44 + spec.tier * 22),
+            y: dir * (24 + spec.tier * 14),
+            opacity: 0.35,
+            ease: "none",
+            duration: 1,
+          },
+          0,
+        );
+      });
+
+      const scrollCue = settledCueRefs.current[1];
+      if (scrollCue) {
+        scrollTl.to(
+          scrollCue,
+          {
+            opacity: 0,
+            y: -8,
+            ease: "none",
+            duration: 0.24,
+          },
+          0,
+        );
+      }
+    }, stage);
+
+    return () => ctx.revert();
   }, [settled]);
 
   const handleStageClick = () => {
@@ -585,38 +710,45 @@ export function HeroIntro({
               >
                 <div
                   ref={(el) => {
-                    fanParallaxRefs.current[idx] = el;
+                    fanScrollRefs.current[idx] = el;
                   }}
-                  className="hero-fan-parallax"
+                  className="hero-fan-scroll"
                 >
-                  {photo ? (
-                    <button
-                      type="button"
-                      className="hero-fan-card"
-                      tabIndex={settled ? 0 : -1}
-                      aria-label={`Open featured photograph ${idx + 1} in viewer`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!settledRef.current) {
-                          skipFnRef.current();
-                          return;
-                        }
-                        onOpenPhoto(photo.galleryIndex);
-                      }}
-                    >
-                      <img
-                        src={photo.src}
-                        alt={photo.alt || "Featured photograph"}
-                        width={photo.width}
-                        height={photo.height}
-                        loading="eager"
-                        fetchPriority="high"
-                        decoding="async"
-                      />
-                    </button>
-                  ) : (
-                    <div className="hero-fan-card hero-fan-placeholder" aria-hidden="true" />
-                  )}
+                  <div
+                    ref={(el) => {
+                      fanParallaxRefs.current[idx] = el;
+                    }}
+                    className="hero-fan-parallax"
+                  >
+                    {photo ? (
+                      <button
+                        type="button"
+                        className="hero-fan-card"
+                        tabIndex={settled ? 0 : -1}
+                        aria-label={`Open featured photograph ${idx + 1} in viewer`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!settledRef.current) {
+                            skipFnRef.current();
+                            return;
+                          }
+                          onOpenPhoto(photo.galleryIndex);
+                        }}
+                      >
+                        <img
+                          src={photo.src}
+                          alt={photo.alt || "Featured photograph"}
+                          width={photo.width}
+                          height={photo.height}
+                          loading="eager"
+                          fetchPriority="high"
+                          decoding="async"
+                        />
+                      </button>
+                    ) : (
+                      <div className="hero-fan-card hero-fan-placeholder" aria-hidden="true" />
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -624,22 +756,25 @@ export function HeroIntro({
         </div>
 
         {/* Dedicated 3D perspective stage for centerpiece monolith (strictly above fanned cards) */}
-        <div className="hero-monolith-stage">
-          <div
-            ref={monolithRef}
-            className="hero-monolith hero-animated"
-            onClick={(e) => {
-              if (settledRef.current) e.stopPropagation();
-            }}
-          >
-          {/* Back face (visible during initial 180° flip) */}
-          <div className="monolith-face monolith-back" aria-hidden="true">
-            <span className="monolith-monogram">M</span>
-          </div>
+        <div ref={monolithStageRef} className="hero-monolith-stage">
+          <div ref={monolithTiltRef} className="hero-monolith-tilt">
+            <div
+              ref={monolithRef}
+              className="hero-monolith hero-animated"
+              onClick={(e) => {
+                if (settledRef.current) e.stopPropagation();
+              }}
+            >
+              {/* Back face (visible during initial 180° flip) */}
+              <div className="monolith-face monolith-back" aria-hidden="true">
+                <span className="monolith-monogram">M</span>
+              </div>
 
-          {/* Front face */}
-          <div className="monolith-face monolith-front">
-            <div className="monolith-glass" aria-hidden="true" />
+              {/* Front face */}
+              <div className="monolith-face monolith-front">
+                <div className="monolith-glass" aria-hidden="true">
+                  <div ref={monolithSheenRef} className="monolith-sheen" />
+                </div>
 
             <header className="monolith-header">
               <h1
@@ -719,7 +854,8 @@ export function HeroIntro({
                 <em className="monolith-tagline-em">liked so much</em>
               </p>
             </div>
-          </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

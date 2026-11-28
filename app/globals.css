@@ -286,13 +286,25 @@ img {
   perspective: 1400px;
   pointer-events: none;
   position: relative;
+  will-change: transform, opacity;
   z-index: 10;
+}
+
+.hero-monolith-tilt {
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 
 .hero-fan-slot {
   height: 296px;
   position: absolute;
   width: 222px;
+  will-change: transform, opacity;
+}
+
+.hero-fan-scroll {
+  height: 100%;
+  width: 100%;
   will-change: transform, opacity;
 }
 
@@ -405,9 +417,29 @@ img {
     inset 0 1px 0 rgb(242 242 240 / 0.16),
     0 32px 84px rgb(14 14 14 / 0.7);
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   position: absolute;
   z-index: 0;
+}
+
+.monolith-sheen {
+  background: radial-gradient(
+    circle,
+    rgb(242 242 240 / 0.13) 0%,
+    rgb(229 178 114 / 0.045) 38%,
+    rgb(14 14 14 / 0) 70%
+  );
+  height: 300px;
+  left: 50%;
+  margin-left: -150px;
+  margin-top: -150px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  width: 300px;
+  will-change: transform, opacity;
 }
 
 .monolith-header {
@@ -887,6 +919,11 @@ img {
   z-index: 2;
 }
 
+.lightbox-info-btn[data-active] {
+  border-color: var(--warm);
+  color: var(--warm);
+}
+
 .lightbox-counter {
   background-color: rgb(22 22 22 / 0.84);
   border: 1px solid var(--border);
@@ -904,6 +941,40 @@ img {
   position: absolute;
   text-transform: uppercase;
   z-index: 2;
+}
+
+.lightbox-exif {
+  align-items: center;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background-color: rgb(15 16 19 / 0.86);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  bottom: var(--space-md);
+  color: var(--muted);
+  display: inline-flex;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  gap: 8px 14px;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  max-width: calc(100vw - 140px);
+  padding: 7px 12px;
+  position: absolute;
+  right: var(--space-md);
+  text-transform: uppercase;
+  z-index: 2;
+}
+
+.lightbox-exif-camera {
+  color: var(--text);
+}
+
+.lightbox-exif-spec,
+.lightbox-exif-date {
+  color: var(--muted);
 }
 
 /* ==========================================================================
@@ -1052,6 +1123,13 @@ img {
 
   .state-cell {
     padding: var(--space-lg) var(--space-md);
+  }
+
+  .lightbox-exif {
+    bottom: 56px;
+    left: var(--space-md);
+    max-width: calc(100vw - 32px);
+    right: auto;
   }
 }
 

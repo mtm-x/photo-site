@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Lightbox from "yet-another-react-lightbox";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import "yet-another-react-lightbox/styles.css";
+import type { ExifData } from "../lib/exif";
 
 export interface Photo {
   id: string;
@@ -119,12 +120,15 @@ export function Gallery({
   onLightboxIndexChange,
 }: GalleryProps) {
   const [internalIndex, setInternalIndex] = useState(-1);
+  const [showExif, setShowExif] = useState(false);
+  const [exifCache, setExifCache] = useState<Record<string, ExifData | null>>({});
   const [layout, setLayout] = useState<Layout>("desktop");
   const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const lightboxIndex = controlledIndex ?? internalIndex;
   const setLightboxIndex = onLightboxIndexChange ?? setInternalIndex;
+  const isLightboxOpen = lightboxIndex >= 0;
 
   useEffect(() => {
     const mobileQuery = window.matchMedia("(max-width: 640px)");
@@ -200,6 +204,66 @@ export function Gallery({
       ? photos[lightboxIndex]
       : null;
 
+  const activePublicId = activePhoto?.publicId;
+  const inlineExif = useMemo<ExifData | null>(() => {
+    if (
+      activePhoto &&
+      (activePhoto.camera || activePhoto.exposure || activePhoto.captured)
+    ) {
+      return {
+        camera: activePhoto.camera,
+        exposure: activePhoto.exposure,
+        captured: activePhoto.captured,
+      };
+    }
+    return null;
+  }, [activePhoto]);
+
+  const cachedExif = activePublicId ? exifCache[activePublicId] : undefined;
+  const resolvedExif = inlineExif ?? cachedExif ?? null;
+  const exifPending = Boolean(
+    showExif && activePublicId && !inlineExif && !(activePublicId in exifCache),
+  );
+
+  // Fetch EXIF metadata on demand only when the user opens the Lightbox info drawer.
+  useEffect(() => {
+    if (!isLightboxOpen || !showExif || !activePublicId || inlineExif) return;
+    if (activePublicId in exifCache) return;
+
+    const controller = new AbortController();
+    fetch(`/api/exif?publicId=${encodeURIComponent(activePublicId)}`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : { exif: null }))
+      .then((data: { exif?: ExifData | null }) => {
+        setExifCache((prev) => ({ ...prev, [activePublicId]: data.exif ?? null }));
+      })
+      .catch((err) => {
+        if ((err as Error).name !== "AbortError") {
+          setExifCache((prev) => ({ ...prev, [activePublicId]: null }));
+        }
+      });
+
+    return () => controller.abort();
+  }, [activePublicId, exifCache, inlineExif, isLightboxOpen, showExif]);
+
+  // Allow pressing "I" to toggle EXIF info while the Lightbox is open.
+  useEffect(() => {
+    if (!isLightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.key === "i" || e.key === "I") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        setShowExif((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isLightboxOpen]);
+
   return (
     <section className="archive" id="gallery" aria-label="Photograph gallery">
       {bands.map((band, bandIndex) => {
@@ -269,14 +333,38 @@ export function Gallery({
       {hasMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} />}
 
       <Lightbox
-        open={lightboxIndex >= 0}
-        close={() => setLightboxIndex(-1)}
+        open={isLightboxOpen}
+        close={() => {
+          setShowExif(false);
+          setLightboxIndex(-1);
+        }}
         index={Math.max(0, lightboxIndex)}
         slides={slides}
         carousel={{ preload: 1 }}
         plugins={[Zoom]}
         zoom={{ maxZoomPixelRatio: 3, scrollToZoom: true }}
         animation={{ fade: 300, swipe: 300 }}
+        toolbar={{
+          buttons: [
+            activePublicId ? (
+              <button
+                key="exif-toggle"
+                type="button"
+                className="yarl__button lightbox-info-btn"
+                aria-label={
+                  showExif ? "Hide camera metadata" : "Show camera metadata"
+                }
+                aria-pressed={showExif}
+                data-active={showExif || undefined}
+                title="Camera info (I)"
+                onClick={() => setShowExif((prev) => !prev)}
+              >
+                <Info {...ICON} />
+              </button>
+            ) : null,
+            "close",
+          ],
+        }}
         on={{
           view: ({ index }) => {
             if (lightboxIndex >= 0 && index !== lightboxIndex) {
@@ -301,6 +389,41 @@ export function Gallery({
                 <div className="lightbox-counter" aria-live="polite">
                   {padCounter(lightboxIndex + 1, photos.length)} /{" "}
                   {padCounter(photos.length, photos.length)}
+                </div>
+              )}
+              {showExif && activePhoto && (
+                <div
+                  className="lightbox-exif"
+                  role="region"
+                  aria-label="Camera metadata"
+                >
+                  {exifPending ? (
+                    <span className="lightbox-exif-spec" aria-hidden="true">
+                      ···
+                    </span>
+                  ) : resolvedExif ? (
+                    <>
+                      {resolvedExif.camera && (
+                        <span className="lightbox-exif-camera">
+                          {resolvedExif.camera}
+                        </span>
+                      )}
+                      {resolvedExif.exposure && (
+                        <span className="lightbox-exif-spec">
+                          {resolvedExif.exposure}
+                        </span>
+                      )}
+                      {resolvedExif.captured && (
+                        <span className="lightbox-exif-date">
+                          {resolvedExif.captured}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="lightbox-exif-spec">
+                      No camera metadata
+                    </span>
+                  )}
                 </div>
               )}
             </>
