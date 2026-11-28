@@ -241,7 +241,7 @@ img {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--space-lg) var(--cell-x) 24px;
+  padding: var(--space-lg) var(--cell-x);
 }
 
 .archive-band > :first-child {
@@ -298,63 +298,6 @@ img {
 
 .archive-item:active .plate-frame img {
   transform: scale(1);
-}
-
-.plate-meta {
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  gap: var(--space-xs);
-  letter-spacing: 0.06em;
-  line-height: 1.4;
-  margin-top: 12px;
-  padding-top: 12px;
-  text-transform: uppercase;
-}
-
-.plate-meta-row {
-  align-items: baseline;
-  display: flex;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.plate-index,
-.plate-title {
-  color: var(--muted);
-  transition: color var(--t-fast) var(--ease);
-}
-
-.plate-index {
-  flex: none;
-}
-
-.plate-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plate-aside {
-  color: var(--muted);
-  flex: none;
-  margin-left: auto;
-}
-
-.plate-exif {
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.archive-item:hover .plate-index,
-.archive-item:hover .plate-title,
-.archive-item:focus-visible .plate-index,
-.archive-item:focus-visible .plate-title {
-  color: var(--text);
 }
 
 /* ==========================================================================

@@ -166,14 +166,13 @@ export function Gallery({ photos }: GalleryProps) {
     return visible;
   }, [allBands, visibleCount]);
   const hasMore = visibleCount < photos.length;
-  const indexWidth = Math.max(2, String(photos.length).length);
 
   const markLoaded = (img: HTMLImageElement | null) => {
     if (img?.complete && img.naturalWidth > 0) img.dataset.loaded = "true";
   };
 
   return (
-    <section className="archive" id="gallery" aria-label="Photograph index">
+    <section className="archive" id="gallery" aria-label="Photograph gallery">
       {bands.map((band, bandIndex) => {
         const totalFr =
           band.plates.reduce((sum, plate) => sum + plate.fr, 0) + band.filler;
@@ -198,15 +197,10 @@ export function Gallery({ photos }: GalleryProps) {
             style={{ "--band-columns": columns } as CSSProperties}
           >
             {band.plates.map(({ photo, index, fr }) => {
-              const number = String(index + 1).padStart(indexWidth, "0");
-              const title = photo.title ?? photo.alt;
               const sizes =
                 layout === "mobile"
                   ? "100vw"
                   : `${Math.ceil((fr / totalFr) * 100)}vw`;
-              const spec = photo.exposure
-                ? [photo.camera, photo.exposure].filter(Boolean).join(" — ")
-                : photo.camera ?? `${photo.width} × ${photo.height} PX`;
 
               return (
                 <button
@@ -214,7 +208,7 @@ export function Gallery({ photos }: GalleryProps) {
                   className="archive-item"
                   key={photo.id}
                   onClick={() => setLightboxIndex(index)}
-                  aria-label={`Open plate ${number}, ${title}, in the viewer`}
+                  aria-label={`Open photograph ${index + 1} of ${photos.length} in viewer`}
                 >
                   <span className="plate-frame">
                     <img
@@ -222,7 +216,7 @@ export function Gallery({ photos }: GalleryProps) {
                       src={photo.thumbUrl ?? photo.url}
                       srcSet={photo.thumbSrcSet}
                       sizes={sizes}
-                      alt={photo.alt || title}
+                      alt={photo.alt || "Photograph"}
                       width={photo.width}
                       height={photo.height}
                       loading={index < 3 ? "eager" : "lazy"}
@@ -232,18 +226,6 @@ export function Gallery({ photos }: GalleryProps) {
                         event.currentTarget.dataset.loaded = "true";
                       }}
                     />
-                  </span>
-                  <span className="plate-meta">
-                    <span className="plate-meta-row">
-                      <span className="plate-index">{`${number} //`}</span>
-                      <span className="plate-title">{title}</span>
-                      {(photo.category || photo.captured) && (
-                        <span className="plate-aside">
-                          {photo.category ?? photo.captured}
-                        </span>
-                      )}
-                    </span>
-                    <span className="plate-exif">{spec}</span>
                   </span>
                 </button>
               );
