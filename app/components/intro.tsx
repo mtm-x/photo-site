@@ -986,7 +986,7 @@ export function HeroIntro({
     <section
       ref={stageRef}
       className="hero-stage"
-      aria-label="Thamaraimanalan M photography showcase"
+      aria-label="Photography showcase"
       data-settled={settled || undefined}
     >
       {/* Centered soft slate-charcoal radial glow + dual-layer ambient color cross-fade + film grain */}
@@ -1115,17 +1115,6 @@ export function HeroIntro({
                       <div ref={monolithGlintRef} className="monolith-glint" />
                     </div>
 
-                    <header className="monolith-header">
-                      <h1
-                        ref={(el) => {
-                          revealRefs.current[0] = el;
-                        }}
-                        className="monolith-title"
-                      >
-                        Thamaraimanalan M
-                      </h1>
-                    </header>
-
                     <div className="monolith-grid-shell">
                       <div className="monolith-grid">
                         {Array.from({ length: 9 }).map((_, idx) => {
@@ -1173,7 +1162,7 @@ export function HeroIntro({
 
                       <div
                         ref={(el) => {
-                          revealRefs.current[1] = el;
+                          revealRefs.current[0] = el;
                         }}
                         className="monolith-inner-vignette"
                         aria-hidden="true"
@@ -1182,15 +1171,15 @@ export function HeroIntro({
 
                     <div
                       ref={(el) => {
-                        revealRefs.current[2] = el;
+                        revealRefs.current[1] = el;
                       }}
                       className="monolith-bottom-fade"
                     >
-                      <p className="monolith-tagline">
+                      <h1 className="monolith-tagline">
                         Pictures I
                         <br />
                         <em className="monolith-tagline-em">liked so much</em>
-                      </p>
+                      </h1>
                     </div>
                   </div>
                 </div>

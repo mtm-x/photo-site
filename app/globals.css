@@ -490,25 +490,6 @@ img {
   will-change: transform, opacity;
 }
 
-.monolith-header {
-  align-items: center;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 18px;
-  position: relative;
-  text-align: center;
-  z-index: 2;
-}
-
-.monolith-title {
-  color: var(--text);
-  font-family: var(--font-serif);
-  font-size: 32px;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.02;
-}
-
 .monolith-grid-shell {
   flex: 1;
   min-height: 0;
@@ -1162,14 +1143,6 @@ img {
 
   .monolith-front {
     padding: 20px 18px 0;
-  }
-
-  .monolith-header {
-    margin-bottom: 16px;
-  }
-
-  .monolith-title {
-    font-size: 29px;
   }
 
   .monolith-tagline {
