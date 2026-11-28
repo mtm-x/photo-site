@@ -21,6 +21,7 @@ export interface Photo {
   title?: string;
   tags?: string[];
   category?: string;
+  dayKey?: string;
   camera?: string;
   exposure?: string;
   captured?: string;
@@ -124,6 +125,7 @@ export function Gallery({
   const [exifCache, setExifCache] = useState<Record<string, ExifData | null>>({});
   const [layout, setLayout] = useState<Layout>("desktop");
   const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH);
+  const archiveRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const lightboxIndex = controlledIndex ?? internalIndex;
@@ -185,8 +187,53 @@ export function Gallery({
   const hasMore = visibleCount < photos.length;
 
   const markLoaded = (img: HTMLImageElement | null) => {
-    if (img?.complete && img.naturalWidth > 0) img.dataset.loaded = "true";
+    if (img?.complete && img.naturalWidth > 0) {
+      img.dataset.loaded = "true";
+      const frame = img.closest<HTMLElement>(".plate-frame");
+      if (frame) frame.dataset.loaded = "true";
+    }
   };
+
+  // Unfold gallery bands out of subtle 3D depth on desktop; keep mobile scroll 100% compositor-pure.
+  useEffect(() => {
+    const archive = archiveRef.current;
+    if (!archive) return;
+
+    const bandNodes = Array.from(
+      archive.querySelectorAll<HTMLElement>(".archive-band:not([data-in-view])"),
+    );
+    if (bandNodes.length === 0) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const isMobileViewport = window.matchMedia("(max-width: 767px)").matches;
+    if (
+      prefersReduced ||
+      isMobileViewport ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      bandNodes.forEach((node) => {
+        node.dataset.inView = "true";
+      });
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            (entry.target as HTMLElement).dataset.inView = "true";
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.06, rootMargin: "0px 0px -3% 0px" },
+    );
+
+    bandNodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [bands.length, layout]);
 
   const slides = useMemo(
     () =>
@@ -265,7 +312,12 @@ export function Gallery({
   }, [isLightboxOpen]);
 
   return (
-    <section className="archive" id="gallery" aria-label="Photograph gallery">
+    <section
+      ref={archiveRef}
+      className="archive"
+      id="gallery"
+      aria-label="Photograph gallery"
+    >
       {bands.map((band, bandIndex) => {
         const totalFr =
           band.plates.reduce((sum, plate) => sum + plate.fr, 0) + band.filler;
@@ -287,9 +339,10 @@ export function Gallery({
           <div
             className="archive-band"
             key={bandIndex}
+            data-in-view={bandIndex === 0 ? "true" : undefined}
             style={{ "--band-columns": columns } as CSSProperties}
           >
-            {band.plates.map(({ photo, index, fr }) => {
+            {band.plates.map(({ photo, index, fr }, plateIdx) => {
               const sizes =
                 layout === "mobile"
                   ? "100vw"
@@ -300,12 +353,32 @@ export function Gallery({
                   type="button"
                   className="archive-item"
                   key={photo.id}
+                  style={{ "--plate-order": plateIdx } as CSSProperties}
                   onClick={() => setLightboxIndex(index)}
                   aria-label={`Open photograph ${index + 1} of ${photos.length} in viewer`}
                 >
-                  <span className="plate-frame">
+                  <span
+                    className="plate-frame"
+                    style={{
+                      aspectRatio:
+                        photo.width && photo.height
+                          ? `${photo.width} / ${photo.height}`
+                          : undefined,
+                    }}
+                  >
+                    {photo.auraUrl && (
+                      <img
+                        className="plate-lqip"
+                        src={photo.auraUrl}
+                        alt=""
+                        aria-hidden="true"
+                        loading={index < 6 ? "eager" : "lazy"}
+                        decoding="async"
+                      />
+                    )}
                     <img
                       ref={markLoaded}
+                      className="plate-img"
                       src={photo.thumbUrl ?? photo.url}
                       srcSet={photo.thumbSrcSet}
                       sizes={sizes}
@@ -317,6 +390,9 @@ export function Gallery({
                       decoding="async"
                       onLoad={(event) => {
                         event.currentTarget.dataset.loaded = "true";
+                        const frame =
+                          event.currentTarget.closest<HTMLElement>(".plate-frame");
+                        if (frame) frame.dataset.loaded = "true";
                       }}
                     />
                   </span>

@@ -15,11 +15,13 @@ import { Gallery, type Photo } from "./gallery";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
+  ScrollTrigger.config({ ignoreMobileResize: true });
 }
 
 export interface IntroPhoto {
   id: string;
   galleryIndex: number;
+  dayKey: string;
   src: string;
   auraSrc?: string;
   width: number;
@@ -164,27 +166,41 @@ export function HeroIntro({
   onOpenPhoto,
 }: HeroIntroProps) {
   const stageRef = useRef<HTMLElement>(null);
-  const monolithStageRef = useRef<HTMLDivElement>(null);
+  const auraWrapRef = useRef<HTMLDivElement>(null);
+  const monolithScrollRef = useRef<HTMLDivElement>(null);
+  const monolithFloatRef = useRef<HTMLDivElement>(null);
   const monolithTiltRef = useRef<HTMLDivElement>(null);
   const monolithSheenRef = useRef<HTMLDivElement>(null);
+  const monolithGlintRef = useRef<HTMLDivElement>(null);
   const monolithRef = useRef<HTMLDivElement>(null);
   const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const fanSlotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const fanScrollRefs = useRef<(HTMLDivElement | null)[]>([]);
   const fanParallaxRefs = useRef<(HTMLDivElement | null)[]>([]);
   const revealRefs = useRef<(HTMLElement | null)[]>([]);
-  const skipBtnRef = useRef<HTMLButtonElement>(null);
   const settledCueRefs = useRef<(HTMLElement | null)[]>([]);
+  const floatTlRef = useRef<gsap.core.Timeline | null>(null);
 
   const tlRef = useRef<gsap.core.Timeline | null>(null);
-  const skipFnRef = useRef<() => void>(() => {});
+  const isTouchingRef = useRef(false);
   const settledRef = useRef(false);
   const [settled, setSettled] = useState(false);
 
-  // First 6 prioritized portraits power the 6 featured fanned plates;
-  // next 9 power the 3×3 monolith grid.
+  // First 6 prioritized portraits power the 6 featured desktop fanned plates;
+  // next 9 power the initial 3×3 monolith grid (strictly 9 distinct days);
+  // remaining reserve photos power the living 3D mosaic flip.
   const fannedPhotos = photos.slice(0, 6);
-  const gridPhotos = photos.slice(6, 15);
+  const [gridSlots, setGridSlots] = useState<IntroPhoto[]>(() =>
+    photos.slice(6, 15),
+  );
+  const gridSlotsRef = useRef<IntroPhoto[]>(photos.slice(6, 15));
+  const [auraState, setAuraState] = useState<{
+    layers: [string | null, string | null];
+    active: 0 | 1;
+  }>(() => ({
+    layers: [photos[10]?.auraSrc ?? photos[6]?.auraSrc ?? null, null],
+    active: 0,
+  }));
 
   const applySettledFanLayout = useCallback(() => {
     const vw = window.innerWidth;
@@ -253,9 +269,6 @@ export function HeroIntro({
         });
         gsap.set(reveals, { opacity: 1, y: 0 });
         applySettledFanLayout();
-        if (skipBtnRef.current) {
-          gsap.set(skipBtnRef.current, { opacity: 0, pointerEvents: "none" });
-        }
         gsap.set(settledCues, { opacity: 1, y: 0, pointerEvents: "auto" });
         settledRef.current = true;
         setSettled(true);
@@ -268,10 +281,10 @@ export function HeroIntro({
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
-      // Kick off parallel preload of all 15 w_480 portraits immediately so they
-      // decode during Phase 1 (0.0s – 1.2s) before Phase 2 convergence begins.
+      // Kick off parallel preload of the first 15 w_480 portraits plus the first
+      // 2 reserve photos so the opening mosaic flip right after settle is instant.
       void preloadUrls(
-        photos.map((p) => p.src),
+        photos.slice(0, 17).map((p) => p.src),
         1200,
       );
 
@@ -311,9 +324,6 @@ export function HeroIntro({
         });
       });
 
-      if (skipBtnRef.current) {
-        gsap.set(skipBtnRef.current, { opacity: 1, pointerEvents: "auto" });
-      }
       gsap.set(settledCues, { opacity: 0, y: 8, pointerEvents: "none" });
 
       const finishSequence = () => {
@@ -404,61 +414,55 @@ export function HeroIntro({
         visibleFanOrder += 1;
       });
 
-      // Fade out Skip and reveal bottom Scroll cue + quiet Portfolio link.
-      if (skipBtnRef.current) {
+      // Reveal top-right website link right as Phase 3 settles.
+      const siteLinkCue = settledCueRefs.current[0];
+      if (siteLinkCue) {
         tl.to(
-          skipBtnRef.current,
+          siteLinkCue,
           {
-            opacity: 0,
-            pointerEvents: "none",
-            duration: 0.35,
+            opacity: 1,
+            y: 0,
+            pointerEvents: "auto",
+            duration: 0.45,
             ease: "power2.out",
           },
-          4.0,
+          4.05,
         );
       }
 
-      tl.to(
-        settledCues,
-        {
-          opacity: 1,
-          y: 0,
-          pointerEvents: "auto",
-          duration: 0.45,
-          ease: "power2.out",
-        },
-        4.05,
-      );
+      // Softly reveal Scroll cue after Phase 3 settles (scroll itself unlocks
+      // immediately at 4.5s; delaying the visual cue slightly lets the first
+      // live tile flip & color bloom register naturally).
+      const scrollCue = settledCueRefs.current[1];
+      if (scrollCue) {
+        tl.to(
+          scrollCue,
+          {
+            opacity: 1,
+            y: 0,
+            pointerEvents: "auto",
+            duration: 0.5,
+            ease: "power2.out",
+          },
+          4.35,
+        );
+      }
 
       tlRef.current = tl;
-
-      skipFnRef.current = () => {
-        if (settledRef.current) return;
-        tl.progress(1);
-        finishSequence();
-      };
     }, stage);
 
     // Hard safety net so backgrounded tabs can never stay scroll-locked.
     const safetyTimer = window.setTimeout(() => {
       if (!settledRef.current) {
-        skipFnRef.current();
+        tlRef.current?.progress(1);
+        delete root.dataset.intro;
+        settledRef.current = true;
+        setSettled(true);
       }
     }, 6500);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (settledRef.current) return;
-      if (e.key === "Escape" || e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        skipFnRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-
     return () => {
       window.clearTimeout(safetyTimer);
-      window.removeEventListener("keydown", onKeyDown);
-      skipFnRef.current = () => {};
       tlRef.current = null;
       ctx.revert();
       delete root.dataset.intro;
@@ -544,6 +548,20 @@ export function HeroIntro({
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
 
+      if (floatTlRef.current && !floatTlRef.current.paused()) {
+        floatTlRef.current.pause();
+        if (monolithFloatRef.current) {
+          gsap.to(monolithFloatRef.current, {
+            y: 0,
+            rotationX: 0,
+            rotationY: 0,
+            duration: 0.55,
+            ease: "power2.out",
+            overwrite: "auto",
+          });
+        }
+      }
+
       for (const mover of movers) {
         mover.xTo(nx * mover.strength);
         mover.yTo(ny * mover.strength * 0.72);
@@ -566,6 +584,7 @@ export function HeroIntro({
       sheenXTo?.(0);
       sheenYTo?.(0);
       sheenOpacityTo?.(0);
+      floatTlRef.current?.resume();
     };
 
     stage.addEventListener("mousemove", onMouseMove, { passive: true });
@@ -576,17 +595,323 @@ export function HeroIntro({
     };
   }, [settled]);
 
-  // Scroll-linked editorial handoff from Hero into Gallery Row 1.
+  // Living 3D ambient breathing float + periodic glass light sweep (mobile & desktop).
+  // Auto-pauses via IntersectionObserver whenever Hero scrolls out of view.
   useEffect(() => {
     if (!settled) return;
     const stage = stageRef.current;
-    const monolithStage = monolithStageRef.current;
-    if (!stage || !monolithStage) return;
+    const floatNode = monolithFloatRef.current;
+    const glintNode = monolithGlintRef.current;
+    if (!stage || !floatNode) return;
 
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     if (prefersReduced) return;
+
+    let glintTl: gsap.core.Timeline | null = null;
+    let isHeroVisible = true;
+    let resumeTimer = 0;
+
+    const pauseIdle = () => {
+      window.clearTimeout(resumeTimer);
+      floatTlRef.current?.pause();
+      glintTl?.pause();
+    };
+
+    const scheduleResume = () => {
+      window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => {
+        if (isHeroVisible && window.scrollY <= 12 && !document.hidden) {
+          floatTlRef.current?.resume();
+          glintTl?.resume();
+        }
+      }, 280);
+    };
+
+    const ctx = gsap.context(() => {
+      const floatTl = gsap.timeline({ repeat: -1 });
+      floatTl
+        .to(floatNode, {
+          y: -5,
+          rotationY: 2.2,
+          rotationX: 1.4,
+          duration: 3.4,
+          ease: "sine.inOut",
+        })
+        .to(floatNode, {
+          y: 4,
+          rotationY: -2.2,
+          rotationX: -1.2,
+          duration: 3.6,
+          ease: "sine.inOut",
+        })
+        .to(floatNode, {
+          y: 0,
+          rotationY: 0,
+          rotationX: 0,
+          duration: 3.0,
+          ease: "sine.inOut",
+        });
+
+      floatTlRef.current = floatTl;
+
+      if (glintNode) {
+        gsap.set(glintNode, { xPercent: -145, opacity: 0 });
+        glintTl = gsap.timeline({
+          repeat: -1,
+          delay: 1.4,
+          repeatDelay: 5.8,
+        });
+        glintTl
+          .to(glintNode, { opacity: 1, duration: 0.45, ease: "power2.out" }, 0)
+          .to(
+            glintNode,
+            { xPercent: 145, duration: 2.1, ease: "power2.inOut" },
+            0,
+          )
+          .to(
+            glintNode,
+            { opacity: 0, duration: 0.5, ease: "power2.in" },
+            1.6,
+          );
+      }
+    }, stage);
+
+    // Pause GSAP loops immediately on touch interaction so mobile swipe
+    // runs 100% on the native compositor thread with zero main-thread work.
+    const onTouchStart = () => {
+      isTouchingRef.current = true;
+      pauseIdle();
+    };
+    const onTouchEnd = () => {
+      isTouchingRef.current = false;
+      scheduleResume();
+    };
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              isHeroVisible = entries[0]?.isIntersecting ?? true;
+              if (isHeroVisible && window.scrollY <= 12) {
+                scheduleResume();
+              } else {
+                pauseIdle();
+              }
+            },
+            { threshold: 0.85 },
+          )
+        : null;
+    observer?.observe(stage);
+
+    return () => {
+      window.clearTimeout(resumeTimer);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
+      observer?.disconnect();
+      floatTlRef.current = null;
+      ctx.revert();
+    };
+  }, [settled]);
+
+  // Meditative single-tile 3D flip + dual-layer ambient color cross-fade bloom.
+  // First flip triggers ~800ms after settle so visitors immediately catch it;
+  // enforces strict different-day & unique-image invariance across all 9 tiles.
+  useEffect(() => {
+    if (!settled || photos.length <= 15) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    if (prefersReduced) return;
+
+    const reserveQueue = [...photos.slice(15)];
+    let lastSlot = -1;
+    let secondLastSlot = -1;
+    let cancelled = false;
+    let activeTween: gsap.core.Timeline | null = null;
+    let bloomTween: gsap.core.Timeline | null = null;
+    let nextTimer = 0;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      nextTimer = window.setTimeout(() => {
+        runFlip();
+        scheduleNext(3150);
+      }, delayMs);
+    };
+
+    const runFlip = () => {
+      if (
+        cancelled ||
+        isTouchingRef.current ||
+        document.hidden ||
+        window.scrollY > 24
+      ) {
+        return;
+      }
+
+      const currentSlots = gridSlotsRef.current;
+      const visibleIds = new Set(currentSlots.map((p) => p.id));
+      const visibleDays = new Set(currentSlots.map((p) => p.dayKey));
+
+      // Prefer a candidate whose image AND capture day are completely absent
+      // from all 9 currently displayed monolith tiles.
+      let candidateIdx = reserveQueue.findIndex(
+        (p) => !visibleIds.has(p.id) && !visibleDays.has(p.dayKey),
+      );
+
+      // Pick a tile slot (avoid repeating the last two flipped slots).
+      const slotCandidates = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(
+        (i) => i !== lastSlot && i !== secondLastSlot,
+      );
+      const slotIdx =
+        slotCandidates[Math.floor(Math.random() * slotCandidates.length)] ?? 0;
+
+      // Fallback when an archive has <= 9 total unique days: allow reusing the
+      // day of the exact slot being replaced, while still forbidding any day
+      // shown in the other 8 slots and forbidding duplicate images.
+      if (candidateIdx === -1) {
+        const otherDays = new Set(
+          currentSlots
+            .filter((_, i) => i !== slotIdx)
+            .map((p) => p.dayKey),
+        );
+        candidateIdx = reserveQueue.findIndex(
+          (p) => !visibleIds.has(p.id) && !otherDays.has(p.dayKey),
+        );
+      }
+
+      if (candidateIdx === -1) return;
+
+      const [nextPhoto] = reserveQueue.splice(candidateIdx, 1);
+      const tileEl = tileRefs.current[slotIdx];
+      if (!tileEl || !nextPhoto) return;
+
+      secondLastSlot = lastSlot;
+      lastSlot = slotIdx;
+
+      // Preload & decode BOTH the next tile photo and its ambient aura before
+      // starting the flip so neither the tile nor the background ever flashes stale frames.
+      const urlsToPreload = nextPhoto.auraSrc
+        ? [nextPhoto.src, nextPhoto.auraSrc]
+        : [nextPhoto.src];
+
+      const startFlip = () => {
+        if (cancelled) return;
+        const el = tileRefs.current[slotIdx];
+        if (!el) return;
+
+        // Stage the next aura image into the hidden inactive layer BEFORE the
+        // cross-fade begins (320ms ahead of the 90° swap) so it is already mounted & decoded.
+        if (nextPhoto.auraSrc) {
+          const nextSrc = nextPhoto.auraSrc;
+          setAuraState((prev) => {
+            const inactive: 0 | 1 = prev.active === 0 ? 1 : 0;
+            const nextLayers: [string | null, string | null] = [
+              prev.layers[0],
+              prev.layers[1],
+            ];
+            nextLayers[inactive] = nextSrc;
+            return { layers: nextLayers, active: prev.active };
+          });
+        }
+
+        activeTween?.kill();
+        activeTween = gsap.timeline();
+        activeTween
+          .to(el, {
+            rotationY: 90,
+            scale: 0.94,
+            duration: 0.32,
+            ease: "power2.in",
+          })
+          .call(() => {
+            if (cancelled) return;
+            const prevSlots = gridSlotsRef.current;
+            const displaced = prevSlots[slotIdx];
+            if (displaced) {
+              reserveQueue.push(displaced);
+            }
+            const updated = [...prevSlots];
+            updated[slotIdx] = nextPhoto;
+            gridSlotsRef.current = updated;
+            setGridSlots(updated);
+
+            if (nextPhoto.auraSrc) {
+              const nextSrc = nextPhoto.auraSrc;
+              setAuraState((prev) => {
+                const nextActive: 0 | 1 = prev.active === 0 ? 1 : 0;
+                const nextLayers: [string | null, string | null] = [
+                  prev.layers[0],
+                  prev.layers[1],
+                ];
+                nextLayers[nextActive] = nextSrc;
+                return { layers: nextLayers, active: nextActive };
+              });
+
+              if (auraWrapRef.current) {
+                bloomTween?.kill();
+                bloomTween = gsap.timeline();
+                bloomTween
+                  .to(auraWrapRef.current, {
+                    opacity: 0.27,
+                    duration: 0.55,
+                    ease: "power2.out",
+                  })
+                  .to(auraWrapRef.current, {
+                    opacity: 0.18,
+                    duration: 1.25,
+                    ease: "power2.inOut",
+                  });
+              }
+            }
+          })
+          .fromTo(
+            el,
+            { rotationY: -90, scale: 0.94 },
+            {
+              rotationY: 0,
+              scale: 1,
+              duration: 0.48,
+              ease: "power3.out",
+            },
+          );
+      };
+
+      void preloadUrls(urlsToPreload, 2200).then(startFlip);
+    };
+
+    // Trigger the first flip almost immediately (~800ms after settle) so every
+    // visitor sees the 3D flip + ambient background shift before scrolling.
+    scheduleNext(800);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(nextTimer);
+      activeTween?.kill();
+      bloomTween?.kill();
+    };
+  }, [photos, settled]);
+
+  // 3D lean-back scroll-linked handoff from Hero into Gallery Row 1 (desktop only so
+  // mobile keeps 100% native compositor-thread momentum scrolling with zero JS scroll jank).
+  useEffect(() => {
+    if (!settled) return;
+    const stage = stageRef.current;
+    const monolithScroll = monolithScrollRef.current;
+    if (!stage || !monolithScroll) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const isDesktop = window.matchMedia("(min-width: 768px)").matches;
+    if (prefersReduced || !isDesktop) return;
 
     const ctx = gsap.context(() => {
       const scrollTl = gsap.timeline({
@@ -594,15 +919,17 @@ export function HeroIntro({
           trigger: stage,
           start: "top top",
           end: "bottom top",
-          scrub: 0.35,
-          invalidateOnRefresh: true,
+          scrub: true,
+          fastScrollEnd: true,
         },
       });
 
       scrollTl.to(
-        monolithStage,
+        monolithScroll,
         {
-          scale: 0.94,
+          rotationX: 14,
+          z: -80,
+          scale: 0.9,
           y: -36,
           opacity: 0.45,
           ease: "none",
@@ -646,12 +973,6 @@ export function HeroIntro({
     return () => ctx.revert();
   }, [settled]);
 
-  const handleStageClick = () => {
-    if (!settledRef.current) {
-      skipFnRef.current();
-    }
-  };
-
   const handleScrollToGallery = () => {
     const target = document.getElementById("gallery");
     if (!target) return;
@@ -667,10 +988,29 @@ export function HeroIntro({
       className="hero-stage"
       aria-label="Thamaraimanalan M photography showcase"
       data-settled={settled || undefined}
-      onClick={handleStageClick}
     >
-      {/* Centered soft slate-charcoal radial glow */}
+      {/* Centered soft slate-charcoal radial glow + dual-layer ambient color cross-fade + film grain */}
       <div className="hero-radial-glow" aria-hidden="true" />
+      <div
+        ref={auraWrapRef}
+        className="hero-ambient-aura"
+        data-active={settled || undefined}
+        aria-hidden="true"
+      >
+        {auraState.layers.map((src, layerIdx) =>
+          src ? (
+            <img
+              key={`${layerIdx}-${src}`}
+              src={src}
+              alt=""
+              decoding="async"
+              className="hero-ambient-aura-layer"
+              data-visible={auraState.active === layerIdx || undefined}
+            />
+          ) : null,
+        )}
+      </div>
+      <div className="hero-grain" aria-hidden="true" />
 
       {/* Quiet top-right website link revealed after Phase 3 */}
       <a
@@ -726,12 +1066,8 @@ export function HeroIntro({
                         className="hero-fan-card"
                         tabIndex={settled ? 0 : -1}
                         aria-label={`Open featured photograph ${idx + 1} in viewer`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!settledRef.current) {
-                            skipFnRef.current();
-                            return;
-                          }
+                        onClick={() => {
+                          if (!settledRef.current) return;
                           onOpenPhoto(photo.galleryIndex);
                         }}
                       >
@@ -756,124 +1092,113 @@ export function HeroIntro({
         </div>
 
         {/* Dedicated 3D perspective stage for centerpiece monolith (strictly above fanned cards) */}
-        <div ref={monolithStageRef} className="hero-monolith-stage">
-          <div ref={monolithTiltRef} className="hero-monolith-tilt">
-            <div
-              ref={monolithRef}
-              className="hero-monolith hero-animated"
-              onClick={(e) => {
-                if (settledRef.current) e.stopPropagation();
-              }}
-            >
-              {/* Back face (visible during initial 180° flip) */}
-              <div className="monolith-face monolith-back" aria-hidden="true">
-                <span className="monolith-monogram">M</span>
-              </div>
+        <div className="hero-monolith-stage">
+          <div ref={monolithScrollRef} className="hero-monolith-scroll-3d">
+            <div ref={monolithFloatRef} className="hero-monolith-float">
+              <div ref={monolithTiltRef} className="hero-monolith-tilt">
+                <div
+                  ref={monolithRef}
+                  className="hero-monolith hero-animated"
+                  onClick={(e) => {
+                    if (settledRef.current) e.stopPropagation();
+                  }}
+                >
+                  {/* Back face (visible during initial 180° flip) */}
+                  <div className="monolith-face monolith-back" aria-hidden="true">
+                    <span className="monolith-monogram">M</span>
+                  </div>
 
-              {/* Front face */}
-              <div className="monolith-face monolith-front">
-                <div className="monolith-glass" aria-hidden="true">
-                  <div ref={monolithSheenRef} className="monolith-sheen" />
-                </div>
+                  {/* Front face */}
+                  <div className="monolith-face monolith-front">
+                    <div className="monolith-glass" aria-hidden="true">
+                      <div ref={monolithSheenRef} className="monolith-sheen" />
+                      <div ref={monolithGlintRef} className="monolith-glint" />
+                    </div>
 
-            <header className="monolith-header">
-              <h1
-                ref={(el) => {
-                  revealRefs.current[0] = el;
-                }}
-                className="monolith-title"
-              >
-                Thamaraimanalan M
-              </h1>
-            </header>
+                    <header className="monolith-header">
+                      <h1
+                        ref={(el) => {
+                          revealRefs.current[0] = el;
+                        }}
+                        className="monolith-title"
+                      >
+                        Thamaraimanalan M
+                      </h1>
+                    </header>
 
-            <div className="monolith-grid-shell">
-              <div className="monolith-grid">
-                {Array.from({ length: 9 }).map((_, idx) => {
-                  const photo = gridPhotos[idx];
-                  return (
-                    <button
-                      key={photo ? `tile-${idx}-${photo.id}` : `tile-empty-${idx}`}
+                    <div className="monolith-grid-shell">
+                      <div className="monolith-grid">
+                        {Array.from({ length: 9 }).map((_, idx) => {
+                          const photo = gridSlots[idx];
+                          return (
+                            <button
+                              key={`tile-slot-${idx}`}
+                              ref={(el) => {
+                                tileRefs.current[idx] = el;
+                              }}
+                              type="button"
+                              className="monolith-tile"
+                              tabIndex={settled && photo ? 0 : -1}
+                              disabled={!photo}
+                              aria-label={
+                                photo
+                                  ? `Open showcase photograph ${idx + 1} in viewer`
+                                  : undefined
+                              }
+                              onClick={() => {
+                                if (!settledRef.current) return;
+                                if (photo) onOpenPhoto(photo.galleryIndex);
+                              }}
+                            >
+                              {photo ? (
+                                <img
+                                  src={photo.src}
+                                  alt={photo.alt || "Photograph"}
+                                  width={photo.width}
+                                  height={photo.height}
+                                  loading="eager"
+                                  fetchPriority="high"
+                                  decoding="async"
+                                />
+                              ) : (
+                                <span
+                                  className="monolith-tile-empty"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        ref={(el) => {
+                          revealRefs.current[1] = el;
+                        }}
+                        className="monolith-inner-vignette"
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <div
                       ref={(el) => {
-                        tileRefs.current[idx] = el;
+                        revealRefs.current[2] = el;
                       }}
-                      type="button"
-                      className="monolith-tile"
-                      tabIndex={settled && photo ? 0 : -1}
-                      disabled={!photo}
-                      aria-label={
-                        photo
-                          ? `Open showcase photograph ${idx + 1} in viewer`
-                          : undefined
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!settledRef.current) {
-                          skipFnRef.current();
-                          return;
-                        }
-                        if (photo) onOpenPhoto(photo.galleryIndex);
-                      }}
+                      className="monolith-bottom-fade"
                     >
-                      {photo ? (
-                        <img
-                          src={photo.src}
-                          alt={photo.alt || "Photograph"}
-                          width={photo.width}
-                          height={photo.height}
-                          loading="eager"
-                          fetchPriority="high"
-                          decoding="async"
-                        />
-                      ) : (
-                        <span className="monolith-tile-empty" aria-hidden="true" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div
-                ref={(el) => {
-                  revealRefs.current[1] = el;
-                }}
-                className="monolith-inner-vignette"
-                aria-hidden="true"
-              />
-            </div>
-
-            <div
-              ref={(el) => {
-                revealRefs.current[2] = el;
-              }}
-              className="monolith-bottom-fade"
-            >
-              <p className="monolith-tagline">
-                Pictures I
-                <br />
-                <em className="monolith-tagline-em">liked so much</em>
-              </p>
-            </div>
+                      <p className="monolith-tagline">
+                        Pictures I
+                        <br />
+                        <em className="monolith-tagline-em">liked so much</em>
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-
-      {/* Instant Skip escape hatch (active during intro sequence) */}
-      <button
-        ref={skipBtnRef}
-        type="button"
-        className="hero-skip hero-animated"
-        tabIndex={settled ? -1 : 0}
-        aria-hidden={settled}
-        onClick={(e) => {
-          e.stopPropagation();
-          skipFnRef.current();
-        }}
-      >
-        Skip
-      </button>
 
       {/* Bottom Scroll cue (revealed after Phase 3 settles) */}
       {hasGallery && (
@@ -956,17 +1281,21 @@ function BackToTop() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    const update = () => {
-      const y = window.scrollY || document.documentElement.scrollTop;
-      setVisible(y > Math.max(420, window.innerHeight * 0.7));
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
+    const hero = document.querySelector(".hero-stage");
+    if (!hero || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setVisible(!entry.isIntersecting);
+        }
+      },
+      { threshold: 0.15 },
+    );
+
+    observer.observe(hero);
+    return () => observer.disconnect();
   }, []);
 
   return (

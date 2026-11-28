@@ -15,11 +15,41 @@ type CloudinaryPhotoResource = {
   secure_url: string;
   width: number;
   height: number;
+  created_at?: string;
   tags?: string[];
   image_metadata?: Record<string, string | number | undefined>;
 };
 
 const PRIORITY_TAGS = ["show", "fav", "ultimate"];
+
+/**
+ * Extracts a YYYY-MM-DD day key from EXIF capture date, camera filename
+ * (e.g. IMG_20261024_...), or Cloudinary created_at so hero mosaic tiles
+ * never show two photos from the same day simultaneously.
+ */
+function extractPhotoDayKey(
+  photo: Pick<Photo, "publicId" | "id" | "captured">,
+  createdAt?: string,
+): string {
+  if (photo.captured) {
+    return photo.captured.replace(/\./g, "-");
+  }
+  const source = photo.publicId ?? photo.id;
+  const filenameDate = source.match(
+    /(?:^|[_/-])((?:19|20)\d{2})[-_]?([01]\d)[-_]?([0-3]\d)(?:[_-]|$)/,
+  );
+  if (filenameDate) {
+    const month = Number(filenameDate[2]);
+    const day = Number(filenameDate[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${filenameDate[1]}-${filenameDate[2]}-${filenameDate[3]}`;
+    }
+  }
+  if (createdAt && /^\d{4}-\d{2}-\d{2}/.test(createdAt)) {
+    return createdAt.slice(0, 10);
+  }
+  return photo.id;
+}
 
 const CLOUDINARY_UPLOAD_SEGMENT = "/image/upload/";
 
@@ -104,11 +134,17 @@ async function getPhotos(): Promise<Photo[]> {
       );
       const auraUrl = buildCloudinaryUrl(
         photo.secure_url,
-        "f_auto,q_auto:low,w_64,c_limit",
+        "f_auto,q_auto:low,w_64,e_blur:800,e_saturation:25,c_limit",
       );
       const lightboxUrl = buildCloudinaryUrl(
         photo.secure_url,
         "f_auto,q_auto:good,w_1600,c_limit",
+      );
+
+      const exif = formatExif(photo.image_metadata);
+      const dayKey = extractPhotoDayKey(
+        { id: photo.public_id, publicId: photo.public_id, captured: exif.captured },
+        photo.created_at,
       );
 
       return {
@@ -128,7 +164,8 @@ async function getPhotos(): Promise<Photo[]> {
             .trim() || "Untitled",
         tags: photo.tags || [],
         category: photo.tags?.find((tag) => !PRIORITY_TAGS.includes(tag)),
-        ...formatExif(photo.image_metadata),
+        dayKey,
+        ...exif,
       };
     });
   } catch (error) {
@@ -138,18 +175,22 @@ async function getPhotos(): Promise<Photo[]> {
 }
 
 /**
- * Pick 15 prioritized portrait-leaning Cloudinary photos (using w_480 transforms
- * shared with the browser cache via thumbSrcSet): 6 featured fanned plates +
- * 9 monolith 3×3 grid plates.
+ * Pick prioritized portrait-leaning Cloudinary photos (using w_480 transforms
+ * shared with browser cache via thumbSrcSet) with strict different-day diversity:
+ * - 0..5: 6 featured diagonal fanned plates (desktop), distinct days first
+ * - 6..14: initial 9 monolith 3×3 grid plates — strictly 9 distinct days
+ * - 15..: reserve pool of additional distinct days for the living 3D mosaic flip
  */
 function pickHeroPhotos(photos: Photo[]): IntroPhoto[] {
   if (photos.length === 0) return [];
 
-  const indexed = photos.map((photo, galleryIndex) => ({ photo, galleryIndex }));
+  const indexed = photos.map((photo, galleryIndex) => ({
+    photo,
+    galleryIndex,
+    dayKey: photo.dayKey ?? extractPhotoDayKey(photo),
+  }));
   const isPriority = (photo: Photo) =>
-    Boolean(
-      photo.tags?.some((tag) => PRIORITY_TAGS.includes(tag)),
-    );
+    Boolean(photo.tags?.some((tag) => PRIORITY_TAGS.includes(tag)));
   const isUltimate = (photo: Photo) => Boolean(photo.tags?.includes("ultimate"));
   const isPortraitish = (photo: Photo) =>
     photo.width > 0 && photo.height > 0 ? photo.height >= photo.width * 0.92 : true;
@@ -167,38 +208,91 @@ function pickHeroPhotos(photos: Photo[]): IntroPhoto[] {
     ...indexed.filter(({ photo }) => !isPriority(photo) && !isPortraitish(photo)),
   ];
 
+  // Deduplicate by photo ID while preserving priority ranking.
   const unique: typeof indexed = [];
-  const seen = new Set<string>();
+  const seenIds = new Set<string>();
   for (const entry of ranked) {
-    if (seen.has(entry.photo.id)) continue;
-    seen.add(entry.photo.id);
+    if (seenIds.has(entry.photo.id)) continue;
+    seenIds.add(entry.photo.id);
     unique.push(entry);
   }
 
-  // Spread evenly across top prioritized candidates so consecutive burst shots
-  // don't cluster side-by-side in the fanned cards or 3×3 grid.
-  const picked: typeof indexed = [];
-  if (unique.length >= 15) {
-    const pool = unique.slice(0, Math.min(unique.length, 30));
-    const step = pool.length / 15;
-    const used = new Set<number>();
-    for (let i = 0; i < 15; i++) {
-      const idx = Math.min(pool.length - 1, Math.floor(i * step));
-      used.add(idx);
-      picked.push(pool[idx]);
+  // Keep the strongest photo for each unique capture day first.
+  const onePerDay: typeof indexed = [];
+  const seenDays = new Set<string>();
+  for (const entry of unique) {
+    if (seenDays.has(entry.dayKey)) continue;
+    seenDays.add(entry.dayKey);
+    onePerDay.push(entry);
+  }
+
+  const usedIds = new Set<string>();
+  const takeUnique = (
+    count: number,
+    preferDistinctDays: boolean,
+    blockedDays?: Set<string>,
+  ) => {
+    const out: typeof indexed = [];
+    const localDays = new Set<string>(blockedDays ?? []);
+
+    const tryPool = (pool: typeof indexed, enforceDay: boolean) => {
+      for (const entry of pool) {
+        if (out.length >= count) break;
+        if (usedIds.has(entry.photo.id)) continue;
+        if (enforceDay && localDays.has(entry.dayKey)) continue;
+        usedIds.add(entry.photo.id);
+        localDays.add(entry.dayKey);
+        out.push(entry);
+      }
+    };
+
+    if (preferDistinctDays) {
+      tryPool(onePerDay, true);
     }
-    for (let i = 0; picked.length < 15 && i < pool.length; i++) {
-      if (!used.has(i)) picked.push(pool[i]);
+    tryPool(unique, true);
+    if (out.length < count) {
+      tryPool(unique, false);
     }
-  } else {
-    for (let i = 0; i < 15; i++) {
-      picked.push(unique[i % unique.length]);
+    while (out.length < count && unique.length > 0) {
+      out.push(unique[out.length % unique.length]);
+    }
+    return out;
+  };
+
+  // 1) Initial 9 monolith tiles: strictly 9 different days.
+  const gridEntries = takeUnique(9, true);
+  const gridDays = new Set(gridEntries.map((e) => e.dayKey));
+
+  // 2) 6 featured fanned plates (preferring days distinct from each other & grid when available).
+  const fannedEntries = takeUnique(6, true, gridDays);
+
+  // 3) Reserve pool for living 3D mosaic flips: distinct days first (up to 36 more).
+  const reserveEntries: typeof indexed = [];
+  const reserveDays = new Set<string>();
+  for (const entry of onePerDay) {
+    if (reserveEntries.length >= 36) break;
+    if (usedIds.has(entry.photo.id)) continue;
+    if (reserveDays.has(entry.dayKey)) continue;
+    usedIds.add(entry.photo.id);
+    reserveDays.add(entry.dayKey);
+    reserveEntries.push(entry);
+  }
+  // Also allow secondary distinct-day photos from remaining unique pool if reserve is small.
+  if (reserveEntries.length < 18) {
+    for (const entry of unique) {
+      if (reserveEntries.length >= 24) break;
+      if (usedIds.has(entry.photo.id)) continue;
+      usedIds.add(entry.photo.id);
+      reserveEntries.push(entry);
     }
   }
 
-  return picked.map(({ photo, galleryIndex }) => ({
+  const ordered = [...fannedEntries, ...gridEntries, ...reserveEntries];
+
+  return ordered.map(({ photo, galleryIndex, dayKey }) => ({
     id: photo.id,
     galleryIndex,
+    dayKey,
     src: photo.heroThumbUrl ?? photo.thumbUrl ?? photo.url,
     auraSrc: photo.auraUrl,
     width: photo.width,
