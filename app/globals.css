@@ -627,6 +627,14 @@ img {
    Section 2 — Pure Justified Gallery Wall (Pure Pictures Only)
    ========================================================================== */
 
+.archive {
+  touch-action: pan-y;
+}
+
+.archive-grid {
+  position: relative;
+}
+
 .archive-band {
   align-items: start;
   border-bottom: 1px solid var(--border);
@@ -657,6 +665,50 @@ img {
 
 .archive-item:focus-visible {
   outline-offset: -2px;
+}
+
+/* Density stop 1 — Exhibition (single centered plate per row) */
+.archive[data-density="exhibition"] .archive-band {
+  padding-inline: var(--gutter);
+}
+
+.archive[data-density="exhibition"] .archive-item {
+  align-items: center;
+  border-left: 0;
+  padding: 48px 0;
+}
+
+.archive[data-density="exhibition"] .plate-frame {
+  max-width: min(100%, 1080px, calc(80svh * var(--plate-ar, 1.5)));
+}
+
+/* Density stop 3 — Contact Sheet (tight darkroom overview grid) */
+.archive[data-density="contact"] .archive-band {
+  padding-inline: 0;
+  perspective: none;
+}
+
+.archive[data-density="contact"] .archive-item,
+.archive[data-density="contact"] .archive-filler {
+  padding: var(--space-sm);
+}
+
+.archive[data-density="contact"] .plate-frame {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+.archive[data-density="contact"] .plate-img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+@media (hover: hover) {
+  .archive[data-density="contact"] .archive-item:hover .plate-img {
+    transform: scale(1.04);
+  }
 }
 
 .plate-frame {
@@ -779,7 +831,7 @@ img {
    ========================================================================== */
 
 .site-footer {
-  padding: 56px var(--gutter) 48px;
+  padding: 56px var(--gutter) 88px;
 }
 
 .site-footer-inner {
@@ -1002,8 +1054,78 @@ img {
 }
 
 /* ==========================================================================
-   Floating back-to-top
+   Floating darkroom density dock & back-to-top
    ========================================================================== */
+
+.density-dock {
+  align-items: center;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  background-color: rgb(22 22 22 / 0.88);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  bottom: var(--gutter);
+  display: inline-flex;
+  height: 44px;
+  left: var(--gutter);
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: fixed;
+  transform: translateY(8px);
+  transition:
+    opacity var(--t-settle) var(--ease),
+    transform var(--t-settle) var(--ease);
+  z-index: calc(var(--z-sticky) + 10);
+}
+
+.density-dock[data-visible] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.density-dock-btn {
+  align-items: center;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  display: inline-flex;
+  height: 42px;
+  justify-content: center;
+  position: relative;
+  transition:
+    color var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease);
+  width: 42px;
+}
+
+.density-dock-btn:first-child {
+  border-left: 0;
+}
+
+.density-dock-btn:hover,
+.density-dock-btn:focus-visible {
+  color: var(--text);
+}
+
+.density-dock-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+.density-dock-btn[data-active] {
+  background-color: var(--surface-obsidian);
+  color: var(--warm);
+}
+
+.density-dock-btn[data-active]::after {
+  background-color: var(--warm);
+  bottom: 0;
+  content: "";
+  height: 1.5px;
+  left: 8px;
+  position: absolute;
+  right: 8px;
+}
 
 .back-to-top {
   align-items: center;
@@ -1060,6 +1182,15 @@ img {
     height: 256px;
     width: 192px;
   }
+
+  .archive[data-density="exhibition"] .archive-item {
+    padding: 36px 0;
+  }
+
+  .archive[data-density="contact"] .archive-item,
+  .archive[data-density="contact"] .archive-filler {
+    padding: 6px;
+  }
 }
 
 @media (max-width: 767px) {
@@ -1072,6 +1203,12 @@ img {
   /* Avoid expensive per-frame backdrop-filter, SVG grain, and nested 3D layer sorting on mobile scroll */
   .hero-grain {
     display: none;
+  }
+
+  .density-dock {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: rgb(22 22 22 / 0.94);
   }
 
   .hero-stage[data-settled] .hero-monolith-scroll-3d,
@@ -1146,27 +1283,57 @@ img {
     --gutter: var(--space-md);
   }
 
-  .archive-band {
+  .archive[data-density="exhibition"] .archive-band {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 0;
   }
 
-  .archive-item {
+  .archive[data-density="exhibition"] .archive-item {
+    align-items: stretch;
     border-left: 0;
     border-top: 1px solid var(--border);
     padding: 24px var(--gutter) 24px;
   }
 
-  .archive-band > :first-child {
+  .archive[data-density="exhibition"] .archive-band > :first-child {
     border-top: 0;
   }
 
-  .archive-filler {
+  .archive[data-density="exhibition"] .plate-frame {
+    max-width: 100%;
+  }
+
+  .archive[data-density="exhibition"] .archive-filler {
     display: none;
   }
 
+  .archive[data-density="editorial"] {
+    --cell-x: 8px;
+  }
+
+  .archive[data-density="editorial"] .archive-band {
+    grid-template-columns: var(--band-columns, repeat(2, minmax(0, 1fr)));
+    padding-inline: var(--cell-x);
+  }
+
+  .archive[data-density="editorial"] .archive-item,
+  .archive[data-density="editorial"] .archive-filler {
+    border-left: 1px solid var(--border);
+    border-top: 0;
+    padding: 12px var(--cell-x);
+  }
+
+  .archive[data-density="editorial"] .archive-band > :first-child {
+    border-left: 0;
+  }
+
+  .archive[data-density="contact"] .archive-item,
+  .archive[data-density="contact"] .archive-filler {
+    padding: var(--space-xs);
+  }
+
   .site-footer {
-    padding: 40px var(--gutter) 44px;
+    padding: 40px var(--gutter) 84px;
   }
 
   .site-footer-inner {
@@ -1217,6 +1384,7 @@ img {
     transform: none;
   }
 
+  .density-dock,
   .back-to-top {
     transform: none;
     transition: opacity var(--t-fast) linear;
