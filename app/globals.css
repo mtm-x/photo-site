@@ -1054,8 +1054,45 @@ img {
 }
 
 /* ==========================================================================
-   Floating darkroom density dock & back-to-top
+   Floating darkroom density dock, one-time pinch whisper & back-to-top
    ========================================================================== */
+
+.pinch-hint {
+  align-items: center;
+  background-color: rgb(22 22 22 / 0.94);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  bottom: calc(var(--gutter) + 52px);
+  color: var(--muted);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  gap: 6px;
+  left: var(--gutter);
+  letter-spacing: 0.1em;
+  line-height: 1;
+  opacity: 0;
+  padding: 7px 10px;
+  pointer-events: none;
+  position: fixed;
+  text-transform: uppercase;
+  transform: translateY(4px);
+  transition:
+    opacity 320ms var(--ease),
+    transform 320ms var(--ease);
+  white-space: nowrap;
+  z-index: calc(var(--z-sticky) + 10);
+}
+
+.pinch-hint[data-visible] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.pinch-hint-icon {
+  color: var(--warm);
+  flex-shrink: 0;
+}
 
 .density-dock {
   align-items: center;
@@ -1384,6 +1421,7 @@ img {
     transform: none;
   }
 
+  .pinch-hint,
   .density-dock,
   .back-to-top {
     transform: none;

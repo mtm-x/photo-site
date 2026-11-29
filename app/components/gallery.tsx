@@ -166,6 +166,7 @@ function buildBands(photos: Photo[], layout: Layout, density: Density): Band[] {
 const INITIAL_BATCH = 24;
 const BATCH_SIZE = 24;
 const CONTACT_MIN_BATCH = 60;
+const PINCH_HINT_STORAGE_KEY = "gallery-pinch-hint-seen";
 
 function padCounter(value: number, total: number): string {
   const digits = Math.max(2, String(total).length);
@@ -241,6 +242,7 @@ export function Gallery({
   const [layout, setLayout] = useState<Layout>("desktop");
   const [userDensity, setUserDensity] = useState<Density | null>(null);
   const [dockVisible, setDockVisible] = useState(false);
+  const [pinchHintVisible, setPinchHintVisible] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH);
   const archiveRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -323,8 +325,56 @@ export function Gallery({
     };
   }, []);
 
+  const dismissPinchHint = useCallback(() => {
+    setPinchHintVisible(false);
+    try {
+      window.localStorage.setItem(PINCH_HINT_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage errors in restricted browsing modes.
+    }
+  }, []);
+
+  // One-time subtle pinch whisper above the mobile dock on touch devices.
+  useEffect(() => {
+    if (!dockVisible || isLightboxOpen || layout !== "mobile" || photos.length < 2) {
+      return;
+    }
+
+    const isTouchDevice =
+      window.matchMedia("(pointer: coarse)").matches ||
+      navigator.maxTouchPoints > 0;
+    if (!isTouchDevice) return;
+
+    try {
+      if (window.localStorage.getItem(PINCH_HINT_STORAGE_KEY) === "1") {
+        return;
+      }
+    } catch {
+      // Proceed if storage is unavailable.
+    }
+
+    const showTimer = window.setTimeout(() => {
+      setPinchHintVisible(true);
+      try {
+        window.localStorage.setItem(PINCH_HINT_STORAGE_KEY, "1");
+      } catch {
+        // Ignore storage errors.
+      }
+    }, 380);
+
+    const hideTimer = window.setTimeout(() => {
+      setPinchHintVisible(false);
+    }, 3580);
+
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [dockVisible, isLightboxOpen, layout, photos.length]);
+
   const applyDensity = useCallback(
     (nextDensity: Density, focalPoint?: { x: number; y: number }) => {
+      dismissPinchHint();
       if (nextDensity === densityRef.current) return;
 
       const archive = archiveRef.current;
@@ -395,7 +445,7 @@ export function Gallery({
       }
       setUserDensity(nextDensity);
     },
-    [photos.length],
+    [dismissPinchHint, photos.length],
   );
 
   // 2-finger pinch-to-zoom density control inside the gallery wall.
@@ -513,6 +563,7 @@ export function Gallery({
 
     const onTouchStart = (e: TouchEvent) => {
       if (isLightboxOpenRef.current || e.touches.length !== 2) return;
+      dismissPinchHint();
       const { dist, midX, midY } = getTouchMetrics(e.touches);
       const pinch = pinchStateRef.current;
 
@@ -636,7 +687,7 @@ export function Gallery({
       archive.removeEventListener("touchcancel", onTouchEnd);
       archive.removeEventListener("gesturestart", onGestureStart);
     };
-  }, [applyDensity, photos.length]);
+  }, [applyDensity, dismissPinchHint, photos.length]);
 
   // Keyboard shortcuts for density control when Lightbox is closed ([ / ] and 1 / 2 / 3).
   useEffect(() => {
@@ -1105,31 +1156,62 @@ export function Gallery({
       </div>
 
       {photos.length >= 2 && (
-        <div
-          className="density-dock"
-          role="group"
-          aria-label="Gallery density"
-          data-visible={dockVisible && !isLightboxOpen ? "true" : undefined}
-        >
-          {availableDensities.map((mode, idx) => {
-            const active = density === mode;
-            const meta = DENSITY_META[mode];
-            return (
-              <button
-                key={mode}
-                type="button"
-                className="density-dock-btn"
-                aria-label={meta.label}
-                aria-pressed={active}
-                data-active={active || undefined}
-                title={`${meta.hint} (${idx + 1})`}
-                onClick={() => applyDensity(mode)}
+        <>
+          {layout === "mobile" && (
+            <div
+              className="pinch-hint"
+              aria-hidden="true"
+              data-visible={
+                pinchHintVisible && dockVisible && !isLightboxOpen
+                  ? "true"
+                  : undefined
+              }
+            >
+              <svg
+                className="pinch-hint-icon"
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.35"
+                strokeLinecap="square"
               >
-                <DensityIcon mode={mode} />
-              </button>
-            );
-          })}
-        </div>
+                <path d="M4.5 1.5H1.5V4.5" />
+                <path d="M1.5 1.5L4.75 4.75" />
+                <path d="M7.5 10.5H10.5V7.5" />
+                <path d="M10.5 10.5L7.25 7.25" />
+              </svg>
+              <span>Pinch grid</span>
+            </div>
+          )}
+
+          <div
+            className="density-dock"
+            role="group"
+            aria-label="Gallery density"
+            data-visible={dockVisible && !isLightboxOpen ? "true" : undefined}
+          >
+            {availableDensities.map((mode, idx) => {
+              const active = density === mode;
+              const meta = DENSITY_META[mode];
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className="density-dock-btn"
+                  aria-label={meta.label}
+                  aria-pressed={active}
+                  data-active={active || undefined}
+                  title={`${meta.hint} (${idx + 1})`}
+                  onClick={() => applyDensity(mode)}
+                >
+                  <DensityIcon mode={mode} />
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
 
       <Lightbox
